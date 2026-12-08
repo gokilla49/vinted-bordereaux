@@ -26,11 +26,22 @@ de commit en local sans push, et ne pas attendre la fin d'une série de modifica
 
 ## Tests à passer avant commit
 
-- `python -m py_compile app.py` (obligatoire après toute édition de `app.py`).
+- `python -m py_compile app.py vinted/*.py` (obligatoire après toute édition Python).
 - `node --check` sur le JS inline si `static/*.html` ou `static/*.js` a été modifié
   (Node est absent du PATH de l'agent : utiliser le Node fourni par le harnais si besoin).
-- Réponse réelle de l'appli (test client Flask, `/api/health`, capture headless) quand la
-  modification touche le backend ou l'interface.
+- Réponse réelle de l'appli (test client Flask, `/api/health`, lancement de la fenêtre avec
+  `VINTED_SMOKE_SECONDS=8`) quand la modification touche le backend ou l'interface.
+- Après un changement d'empaquetage : `powershell -NoProfile -File packaging\build.ps1`
+  puis lancement de l'exe construit.
+
+## Empaquetage (Phase 2)
+
+- `packaging/BordereauxVentes.spec` : PyInstaller en mode « onefolder ».
+- `packaging/installer.iss` : Inno Setup 7, installation **par utilisateur** (sans admin).
+- `packaging/build.ps1` : enchaîne PyInstaller → nettoyage de `dist\...\data` → Inno Setup.
+- Sorties (`dist/`, `build/`, `packaging/Output/`) : **non versionnées**.
+- `data/` ne doit **jamais** entrer dans le paquet ni dans l'installeur : il est exclu des deux.
+
 
 ## Interdits
 
