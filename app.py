@@ -47,14 +47,8 @@ from werkzeug.serving import make_server
 
 from vinted.parsing import (USER_FIELDS, body_lines, html_to_lines, msg_dt, norm_key,
                             parse_completed, parse_deadline, parse_label, parse_price, parse_sales)
-
-BASE = Path(__file__).parent
-DATA = BASE / "data"
-PDFS = DATA / "pdfs"
-DB = DATA / "labels.json"
-SETTINGS_FILE = DATA / "settings.json"
-LOG_FILE = DATA / "app.log"
-PDFS.mkdir(parents=True, exist_ok=True)
+from vinted.storage import (BASE, CONFIRM_DELAY_DAYS, DATA, DB, ENV_DEFAULTS, LOG_FILE,
+                            PDFS, SETTINGS_FILE, db_load, db_save, env_int as _env_int)
 
 APP_VERSION = "2.2"
 SERVER_PORT = 5173
@@ -63,62 +57,7 @@ STARTED_AT = datetime.now()
 _restart_lock = threading.Lock()
 _restarting = [False]
 
-
-def load_env():
-    """Charge un fichier .env simple (CLE=valeur) s'il existe."""
-    env = BASE / ".env"
-    if env.exists():
-        for line in env.read_text(encoding="utf-8").splitlines():
-            line = line.strip()
-            if line and not line.startswith("#") and "=" in line:
-                k, v = line.split("=", 1)
-                os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
-
-
-load_env()
-
-
-def _env_int(name, default):
-    try:
-        return int(str(os.environ.get(name, default)).strip())
-    except (TypeError, ValueError):
-        return default
-
-
-# Valeurs de départ : .env (facultatif) ou défauts raisonnables.
-# Elles servent de base ; ce qui est enregistré depuis l'appli (data/settings.json) prend le dessus.
-ENV_DEFAULTS = {
-    "host": os.environ.get("IMAP_HOST", "mail.infomaniak.com").strip(),
-    "port": _env_int("IMAP_PORT", 993),
-    "user": os.environ.get("IMAP_USER", "").strip(),
-    "password": os.environ.get("IMAP_PASSWORD", ""),
-    "folder": os.environ.get("IMAP_FOLDER", "INBOX").strip() or "INBOX",
-    "days": _env_int("SYNC_SINCE_DAYS", 90),
-}
-
-# Délai (jours après la vente) au-delà duquel l'absence de mail « La transaction est finalisée »
-# fait considérer la vente comme annulée. Surchargeable par la variable d'environnement.
-CONFIRM_DELAY_DAYS = _env_int("CONFIRM_DELAY_DAYS", 14)
-
 app = Flask(__name__, static_folder=str(BASE / "static"))
-
-
-# ---------- stockage ----------
-def db_load():
-    db = json.loads(DB.read_text(encoding="utf-8")) if DB.exists() else {}
-    db.setdefault("labels", {})
-    db.setdefault("sales", {})
-    if "completed" not in db:
-        # 1re ouverture après l'ajout du suivi des transactions finalisées : on relit la boîte
-        # une fois, sinon les mails déjà marqués « vus » ne seraient jamais analysés.
-        db["completed"] = {}
-        db["seen_uids"] = []
-    db.setdefault("seen_uids", [])
-    return db
-
-
-def db_save(db):
-    DB.write_text(json.dumps(db, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 # ---------- réglages de la boîte mail ----------
