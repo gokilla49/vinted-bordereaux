@@ -47,7 +47,7 @@ from werkzeug.serving import make_server
 
 from vinted.parsing import (USER_FIELDS, body_lines, html_to_lines, msg_dt, norm_key,
                             parse_completed, parse_deadline, parse_label, parse_price, parse_sales)
-from vinted.storage import (BASE, CONFIRM_DELAY_DAYS, DATA, DB, ENV_DEFAULTS, LOG_FILE,
+from vinted.storage import (BASE, CONFIRM_DELAY_DAYS, DATA, ENV_DEFAULTS, LOG_FILE,
                             PDFS, SETTINGS_FILE, STATIC, db_load, db_save, env_int as _env_int)
 from vinted.tracking import (CARRIERS, TRACKING_DELIVERED, TRACKING_ERROR, TRACKING_STATE_LABELS, TRACKING_UNKNOWN,
                             carrier_detect, label_carrier, norm_tracking, tracking_age_hours, tracking_check, tracking_shipped, tracking_url)
@@ -56,7 +56,7 @@ from vinted.autotracking import (AUTO_TRACKING, auto_tracking_config_load, auto_
 from vinted.sales import (LAB_CATEGORIES, STATUS_CANCELLED, STATUS_CONFIRMED, STATUS_PENDING, ingest, label_categories,
                         label_dt, sale_label_links, sale_statuses)
 
-APP_VERSION = "2.2"
+APP_VERSION = "2.3"
 SERVER_PORT = 5173
 SERVER = None  # rempli par main() : sert au redémarrage depuis l'interface
 STARTED_AT = datetime.now()

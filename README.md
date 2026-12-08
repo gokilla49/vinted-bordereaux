@@ -12,7 +12,7 @@ Elle ne se connecte jamais à Vinted : uniquement à ta boîte mail, en lecture 
 
 ## Installer l'application (Windows 10 22H2 / 11)
 
-1. Double-clique sur **`BordereauxVentes-Setup-2.2.exe`**.
+1. Double-clique sur **`BordereauxVentes-Setup-2.3.exe`**.
 2. Suis l'assistant (aucun droit administrateur demandé, installation pour ton compte).
    Tu peux cocher « raccourci sur le Bureau » et « démarrer avec Windows ».
 3. Lance **Bordereaux & Ventes** depuis le raccourci : la fenêtre s'ouvre, comme n'importe
@@ -45,7 +45,7 @@ powershell -NoProfile -File packaging\build.ps1
 ```
 
 - `dist\BordereauxVentes\BordereauxVentes.exe` : le programme (mode « dossier », démarrage rapide).
-- `packaging\Output\BordereauxVentes-Setup-2.2.exe` : l'installeur à distribuer.
+- `packaging\Output\BordereauxVentes-Setup-2.3.exe` : l'installeur à distribuer.
 
 Prérequis sur la machine de compilation : `pip install -r requirements.txt` (inclut PyInstaller)
 et Inno Setup 7. WebView2 est fourni par Windows 10 22H2 et Windows 11 ; l'installeur prévient
@@ -78,7 +78,16 @@ Sans IMAP, tu peux glisser des fichiers `.eml` dans les pages.
 
 ## Données
 
-Tout est dans le dossier `data/` (JSON + PDF), rien ne sort de ta machine. Les coûts que tu saisis ne sont jamais écrasés par une nouvelle synchronisation.
+Tout est dans le dossier `data/` : une base **SQLite** (`vinted.db`), les PDF des bordereaux
+(`pdfs/`) et les réglages (`settings.json`). Rien ne sort de ta machine. Les coûts que tu saisis
+ne sont jamais écrasés par une nouvelle synchronisation.
+
+La base s'écrit **enregistrement par enregistrement** : modifier un bordereau n'écrit plus tout
+le fichier, et une coupure ne peut pas corrompre l'ensemble des données.
+
+Migration : au premier lancement après mise à jour, un ancien `labels.json` est importé
+automatiquement ; une sauvegarde `labels.json.avant-sqlite-<date>` est créée et le JSON est
+laissé intact. Pour revenir en arrière, il suffit de supprimer `data/vinted.db`.
 
 L'emplacement de `data/` suit le programme : à côté de l'exécutable pour une version installée,
 à côté du code en développement. Pour partager une même base entre plusieurs PC (ou entre une

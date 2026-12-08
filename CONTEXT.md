@@ -34,7 +34,10 @@
   (marquage manuel, suivi transporteur, échéance).
 - Suivi : `laposte.fr` (Colissimo, Chronopost), `carrier.vintedgo.com` ; Mondial Relay n'expose
   rien de public → lien + « Marquer envoyé ».
-- Base `data/labels.json` : `labels`, `sales`, `completed`, `seen_uids`.
+- **Base SQLite** `data/vinted.db` (table `records` : collection + clé + JSON, et `meta`).
+  `db_load()` renvoie toujours le même dictionnaire (`labels`, `sales`, `completed`, `seen_uids`) ;
+  `db_save()` n'écrit **que les lignes modifiées** (plus de réécriture intégrale).
+  `settings.json` reste un JSON (petit, modifié à la main).
 
 ## 4. Commandes utiles
 ```powershell
@@ -46,7 +49,7 @@ python app.py --no-gui --port 5180
 powershell -NoProfile -File packaging\build.ps1
 ```
 - Programme : `dist\BordereauxVentes\BordereauxVentes.exe`
-- Installeur : `packaging\Output\BordereauxVentes-Setup-2.2.exe` (par utilisateur, sans admin)
+- Installeur : `packaging\Output\BordereauxVentes-Setup-2.3.exe` (par utilisateur, sans admin)
 
 ## 5. Pièges connus
 - Git exige `safe.directory` pour le partage ; GitHub refuse le jeton en `http.extraHeader`
@@ -57,6 +60,9 @@ powershell -NoProfile -File packaging\build.ps1
 - Le dossier de travail NAS peut être lent : les builds (dist/, build/) restent hors git.
 
 ## 6. État
-- v2.2 : conversion en application Windows terminée (fenêtre, tray, exe, installeur).
-- Fait : découpage `vinted/` (app.py 1686 → ~610 l.), `CONTEXT.md` compact, tests réels.
-- À faire : Phase 4 (SQLite), publication d'une Release GitHub avec l'installeur.
+- v2.3 : application Windows + **base SQLite**. Migration automatique de `labels.json`
+  (sauvegarde `labels.json.avant-sqlite-<date>`, JSON conservé, **retour arrière** = supprimer
+  `data/vinted.db`).
+- Fait : découpage `vinted/` (app.py 1686 → ~610 l.), fenêtre/tray/exe/installeur, docs compactes.
+- Mesure de la migration : 50 bordereaux, 55 ventes, 48 transactions, 53 UID — routes en 200.
+- À faire : Release GitHub avec l'installeur, comptes/multi-PC si le projet s'étend.

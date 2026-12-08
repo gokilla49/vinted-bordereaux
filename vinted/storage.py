@@ -1,12 +1,25 @@
-"""Stockage local : chemins des données, fichier .env et base JSON.
+"""Stockage local : chemins des données, fichier .env et base SQLite.
 
 Seul module qui connaît les chemins et le format de `data/`. Le reste de l'application
-passe par l'API en bas de ce fichier, ce qui permettra de remplacer les JSON par SQLite
-(Phase 4 du plan) sans toucher aux routes ni au suivi.
+manipule un simple dictionnaire (`db["labels"]`, `db["sales"]`…) : le format de stockage
+est donc invisible pour les routes et le suivi.
+
+Base : `data/vinted.db` (SQLite), une ligne par enregistrement — une modification n'écrit
+que ce qui a changé, contrairement à l'ancien `labels.json` réécrit en entier.
+
+Migration : au premier démarrage après mise à jour, un `labels.json` existant est importé
+automatiquement (copie de sauvegarde `labels.json.avant-sqlite-<date>`), puis laissé en
+place, intact. Retour arrière possible en supprimant `vinted.db` : l'ancien JSON est réutilisé.
+
+`settings.json` reste un JSON : il est minuscule, relu à chaque requête et modifié à la main.
 """
 import json
 import os
+import shutil
+import sqlite3
 import sys
+from contextlib import closing
+from datetime import datetime
 from pathlib import Path
 
 _FROZEN = bool(getattr(sys, "frozen", False))
@@ -24,10 +37,13 @@ BASE = Path(sys.executable).parent if _FROZEN else Path(__file__).resolve().pare
 #   setx VINTED_DATA "\\TRUENAS\projet-documents\vinted-bordereaux\data"
 DATA = Path(os.environ["VINTED_DATA"]).expanduser() if os.environ.get("VINTED_DATA") else BASE / "data"
 PDFS = DATA / "pdfs"
-DB = DATA / "labels.json"
+DB_FILE = DATA / "vinted.db"
+LEGACY_JSON = DATA / "labels.json"   # ancienne base, uniquement lue pour la migration
 SETTINGS_FILE = DATA / "settings.json"
 LOG_FILE = DATA / "app.log"
 PDFS.mkdir(parents=True, exist_ok=True)
+
+COLLECTIONS = ("labels", "sales", "completed")
 
 
 def load_env():
@@ -68,27 +84,134 @@ ENV_DEFAULTS = {
 CONFIRM_DELAY_DAYS = env_int("CONFIRM_DELAY_DAYS", 14)
 
 
+# ---------- connexion et schéma ----------
+def _connect():
+    """Connexion SQLite ; journal classique (WAL déconseillé sur un partage réseau)."""
+    conn = sqlite3.connect(str(DB_FILE), timeout=20)
+    try:
+        conn.execute("PRAGMA journal_mode=DELETE")
+        conn.execute("PRAGMA synchronous=FULL")
+    except sqlite3.Error:
+        pass
+    return conn
+
+
+def _init(conn):
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS records (
+            collection TEXT NOT NULL,
+            key        TEXT NOT NULL,
+            body       TEXT NOT NULL,
+            PRIMARY KEY (collection, key)
+        );
+        CREATE TABLE IF NOT EXISTS meta (
+            key   TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        );
+        """
+    )
+
+
+def _empty_db():
+    return {"labels": {}, "sales": {}, "completed": {}, "seen_uids": []}
+
+
+def _migrate_from_json(db):
+    """Importe l'ancien labels.json dans SQLite (une seule fois), en gardant une sauvegarde."""
+    try:
+        old = json.loads(LEGACY_JSON.read_text(encoding="utf-8"))
+    except (ValueError, OSError):
+        return db
+    if not isinstance(old, dict):
+        return db
+
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    backup = LEGACY_JSON.with_name(f"labels.json.avant-sqlite-{stamp}")
+    try:
+        shutil.copy2(LEGACY_JSON, backup)
+    except OSError:
+        pass
+
+    for coll in COLLECTIONS:
+        for key, value in (old.get(coll) or {}).items():
+            db[coll][key] = value
+    db["seen_uids"] = list(old.get("seen_uids") or [])
+    db_save(db)
+    with closing(_connect()) as conn:
+        with conn:
+            conn.execute(
+                "INSERT INTO meta(key, value) VALUES('json_migrated', ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (stamp,),
+            )
+    return db
+
+
 def db_load():
-    """Charge la base ; crée les sections manquantes au passage."""
-    db = json.loads(DB.read_text(encoding="utf-8")) if DB.exists() else {}
-    db.setdefault("labels", {})
-    db.setdefault("sales", {})
-    if "completed" not in db:
-        # 1re ouverture après l'ajout du suivi des transactions finalisées : on relit la boîte
-        # une fois, sinon les mails déjà marqués « vus » ne seraient jamais analysés.
-        db["completed"] = {}
-        db["seen_uids"] = []
-    db.setdefault("seen_uids", [])
+    """Charge la base ; crée le schéma et importe l'ancien JSON au premier démarrage."""
+    db = _empty_db()
+    with closing(_connect()) as conn:
+        _init(conn)
+        for collection, key, body in conn.execute(
+                "SELECT collection, key, body FROM records"):
+            if collection in db:
+                try:
+                    db[collection][key] = json.loads(body)
+                except ValueError:
+                    continue
+        row = conn.execute("SELECT value FROM meta WHERE key = 'seen_uids'").fetchone()
+        if row:
+            try:
+                db["seen_uids"] = json.loads(row[0])
+            except ValueError:
+                db["seen_uids"] = []
+        migrated = conn.execute(
+            "SELECT value FROM meta WHERE key = 'json_migrated'").fetchone()
+
+    if not migrated and LEGACY_JSON.exists():
+        db = _migrate_from_json(db)
     return db
 
 
 def db_save(db):
-    DB.write_text(json.dumps(db, ensure_ascii=False, indent=2), encoding="utf-8")
+    """Enregistre uniquement les différences : seules les lignes modifiées sont écrites."""
+    wanted = {}
+    for collection in COLLECTIONS:
+        for key, value in (db.get(collection) or {}).items():
+            wanted[(collection, str(key))] = json.dumps(value, ensure_ascii=False)
+
+    with closing(_connect()) as conn:
+        _init(conn)
+        existing = {
+            (collection, key): body
+            for collection, key, body in conn.execute(
+                "SELECT collection, key, body FROM records")
+        }
+        with conn:
+            for (collection, key), body in wanted.items():
+                if existing.get((collection, key)) != body:
+                    conn.execute(
+                        "INSERT INTO records(collection, key, body) VALUES(?, ?, ?) "
+                        "ON CONFLICT(collection, key) DO UPDATE SET body = excluded.body",
+                        (collection, key, body),
+                    )
+            for (collection, key) in existing:
+                if (collection, key) not in wanted:
+                    conn.execute(
+                        "DELETE FROM records WHERE collection = ? AND key = ?",
+                        (collection, key),
+                    )
+            conn.execute(
+                "INSERT INTO meta(key, value) VALUES('seen_uids', ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (json.dumps(db.get("seen_uids") or []),),
+            )
 
 
-# ---------- API enregistrement par enregistrement (prête pour SQLite) ----------
+# ---------- API enregistrement par enregistrement ----------
 # Le code appelant ne manipule jamais db["labels"] / db["sales"] directement : quand la
-# base passera en SQLite (Phase 4), seules ces fonctions changeront.
+# base évoluera encore, seules ces fonctions changeront.
 def labels(db):
     return db["labels"]
 
