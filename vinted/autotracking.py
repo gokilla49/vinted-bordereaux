@@ -7,6 +7,7 @@ L'état du dernier passage est persisté dans data/auto_tracking.json et exposé
 import json
 import threading
 import time
+from datetime import datetime, timedelta
 
 from vinted.storage import DATA, SETTINGS_FILE
 from vinted.tracking import tracking_refresh

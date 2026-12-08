@@ -515,13 +515,18 @@ def _graceful_exit(delay=0.0):
 def api_restart():
     """Relance l'appli depuis l'interface (utile après une mise à jour du code)."""
     if SERVER is None:
-        return jsonify({"error": "Redémarrage disponible seulement quand l'appli est lancée par « python app.py »."}), 400
+        return jsonify({"error": "Redémarrage disponible seulement quand l'appli tourne sur son propre serveur."}), 400
     with _restart_lock:
         if _restarting[0]:
             return jsonify({"error": "Redémarrage déjà en cours."}), 409
         _restarting[0] = True
     env = dict(os.environ, VINTED_RESTART_CHILD="1", PORT=str(SERVER_PORT), PYTHONUNBUFFERED="1")
     kwargs = dict(cwd=str(BASE), env=env, stdin=subprocess.DEVNULL, close_fds=True)
+    # Exécutable empaqueté (Phase 2) : on relance l'exe lui-même ; en développement : le script.
+    if getattr(sys, "frozen", False):
+        cmd = [sys.executable]
+    else:
+        cmd = [sys.executable, str(Path(__file__).resolve())]
     try:
         log = open(LOG_FILE, "ab", buffering=0)
         kwargs.update(stdout=log, stderr=log)
@@ -530,7 +535,7 @@ def api_restart():
                                        | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
         else:
             kwargs["start_new_session"] = True
-        proc = subprocess.Popen([sys.executable, str(Path(__file__).resolve())], **kwargs)
+        proc = subprocess.Popen(cmd, **kwargs)
     except OSError as e:
         _restarting[0] = False
         return jsonify({"error": f"Lancement du nouveau processus impossible : {e}"}), 500
@@ -538,31 +543,49 @@ def api_restart():
     return jsonify({"ok": True, "pid": proc.pid, "port": SERVER_PORT})
 
 
-def main(argv=None):
+def make_app_server(port):
+    """Démarre le serveur Flask sur `port` et lance le suivi automatique des colis.
+
+    Renvoie l'objet serveur (non démarré : à l'appelant de faire serve_forever() ou de le
+    lancer dans un fil). Utilisé par la fenêtre (vinted/desktop.py) et par le mode sans interface.
+    """
     global SERVER, SERVER_PORT
-    parser = argparse.ArgumentParser(description="Vinted : bordereaux + ventes")
-    parser.add_argument("--port", type=int, default=_env_int("PORT", 5173),
-                        help="port d'écoute (défaut : 5173)")
-    args = parser.parse_args(argv)
-    SERVER_PORT = max(1, min(65535, args.port))
-    os.environ["PORT"] = str(SERVER_PORT)
     host = "127.0.0.1"
+    SERVER_PORT = max(1, min(65535, int(port)))
+    os.environ["PORT"] = str(SERVER_PORT)
     if os.environ.get("VINTED_RESTART_CHILD") == "1" and not _port_free(host, SERVER_PORT):
-        print(f"Redémarrage annulé : le port {SERVER_PORT} est toujours occupé.", file=sys.stderr)
-        return 1
+        raise OSError(f"le port {SERVER_PORT} est toujours occupé")
     SERVER = make_server(host, SERVER_PORT, app, threaded=True)
-    print(f"Vinted prêt : http://{host}:{SERVER_PORT}  (Ctrl+C pour arrêter)")
-    print(f"Réglages et journal : {DATA}")
     # suivi des colis sans navigateur : un passage au démarrage, puis toutes les « interval_min »
     auto_tracking_config_load()
     auto_tracking_state_load()
     auto_tracking_start()
     threading.Thread(target=ensure_tracking_fresh, daemon=True).start()
-    try:
-        SERVER.serve_forever()
-    except KeyboardInterrupt:
-        pass
-    return 0
+    return SERVER
+
+
+def main(argv=None):
+    """Point d'entrée : ouvre la fenêtre de l'application (ou sert en mode sans interface)."""
+    parser = argparse.ArgumentParser(description="Bordereaux & Ventes")
+    parser.add_argument("--port", type=int, default=_env_int("PORT", 5173),
+                        help="port d'écoute (défaut : 5173)")
+    parser.add_argument("--no-gui", action="store_true",
+                        help="serveur seul, sans fenêtre (tests, usage serveur)")
+    args = parser.parse_args(argv)
+    port = max(1, min(65535, args.port))
+
+    if args.no_gui or os.environ.get("VINTED_NO_GUI") == "1":
+        server = make_app_server(port)
+        print(f"Vinted prêt : http://127.0.0.1:{port}  (Ctrl+C pour arrêter)")
+        print(f"Réglages et journal : {DATA}")
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        return 0
+
+    from vinted import desktop
+    return desktop.run(make_app_server, port)
 
 
 if __name__ == "__main__":
