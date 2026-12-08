@@ -34,7 +34,36 @@
 - `Lancer Vinted.bat` : lanceur Windows (trouve Python, installe deps, OK depuis UNC)
 - `.env.example` : défauts facultatifs ; `data/settings.json` prioritaire
 
-## 3. État & suite
+## 3. GitHub (source de vérité du code)
+
+- Dépôt **privé** : https://github.com/gokilla49/vinted-bordereaux (compte `gokilla49`, branche `main`).
+- La copie du NAS reste **la copie de travail** : c'est là que l'appli tourne, c'est donc là qu'on édite.
+  GitHub n'est pas éditable directement par l'agent (pas d'upload de code par morceaux en binaire/PDF
+  et pas de serveur de test), il sert de sauvegarde, de versionnage et d'historique.
+- Après **chaque** modification dans `\\TRUENAS\projet-documents\vinted-bordereaux` :
+  1. `python -m py_compile app.py` (+ `node --check` sur le JS si touché) ;
+  2. commit : `git -C "\\TRUENAS\projet-documents\vinted-bordereaux" add -A` puis
+     `git commit -m "..."` (message court, en français, décrivant le changement) ;
+  3. push avec le jeton de `gh` **en mémoire seulement** (jamais dans un fichier) :
+     `$tok = (& 'C:\Program Files\GitHub CLI\gh.exe' auth token).Trim()`, puis
+     `git -c credential.helper="!f() { echo username=x-access-token; echo password=$tok; }; f" push`.
+     (Le `credential.helper=manager` configuré n'obtient pas de jeton dans l'environnement de l'agent.)
+- Règles de publication :
+  - **Jamais** `data/` (mot de passe IMAP en clair, PDF bordereaux), ni `.env`, ni `__pycache__` :
+    ces chemins sont dans `.gitignore` — ne pas le contourner avec `git add -f`.
+  - Avant un commit, `git status --short --ignored` doit montrer `!! data/` et rien de secret dans l'index.
+- Outils : `gh.exe` (`C:\Program Files\GitHub CLI\gh.exe`, dans le PATH machine ; connecté, jeton dans le
+  coffre Windows — utiliser le chemin complet si le PATH du shell ne l'a pas encore relu).
+  `git` est le 2.56.1 Microsoft fourni avec Git for Windows (backend TLS `schannel`).
+- Pièges rencontrés :
+  - `\\TRUENAS\...` était **inaccessible** à l'agent jusqu'à ce que les identifiants réseau soient
+    redistribués (WinFsp) ; `net use` renvoyait *erreur 1219* (autre identité déjà connectée).
+  - Git exige `safe.directory` pour le partage :
+    `git config --global --add safe.directory '%(prefix)///TRUENAS/projet-documents/vinted-bordereaux'`.
+  - Le jeton `gho_` passé en `http.extraHeader="AUTHORIZATION: bearer ..."` est **refusé** ;
+    seul le mot de passe « basique » via credential helper fonctionne.
+
+## 4. État & suite
 - OK : sync IMAP lecture seule, bordereaux + fusion PDF, ventes/coûts/graphiques/CSV, réglages à chaud, test connexion, redémarrage UI.
 - OK : statut de vente d'après le mail « La transaction est finalisée » (son n° de transaction = celui du bordereau) :
   finalisée → dans le CA ; sans confirmation après 14 j (`CONFIRM_DELAY_DAYS`) → annulée ; entre-temps → en attente.
