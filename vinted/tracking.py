@@ -10,6 +10,7 @@ import json
 import re
 import ssl
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from vinted.parsing import norm_key
 
@@ -269,3 +270,69 @@ def tracking_age_hours(lab, now=None):
         return (now - datetime.fromisoformat(raw)).total_seconds() / 3600
     except ValueError:
         return None
+
+
+def tracking_refresh(db, ids=None, limit=40, now=None, min_age_hours=1, since=None):
+    """Vérifie le suivi des bordereaux qui ont un n° et ne sont pas encore terminés.
+
+    Sans `ids` (vérification globale), on ne réinterroge pas ce qui a été vérifié il y a moins
+    d'une heure, ni les colis déjà livrés : on commence par les bordereaux jamais vérifiés,
+    puis par les plus anciennes vérifications.
+
+    `since` (chaîne « AAAA-MM-JJ HH:MM ») : fenêtre de détection du passage automatique. Un
+    changement survenu peut alors être signalé même si le passage précédent vient d'écrire
+    l'état (le premier passage après démarrage remonte toute la fenêtre).
+    """
+    now = now or datetime.now()
+    since_dt = None
+    if since:
+        try:
+            since_dt = datetime.fromisoformat(since)
+        except ValueError:
+            since_dt = None
+    wanted = set(ids) if ids else None
+    done_txns = set(db["completed"])
+    todo = []
+    for lid, lab in db["labels"].items():
+        if wanted is not None and lid not in wanted:
+            continue
+        if not norm_tracking(lab.get("tracking")):
+            continue
+        if (lab.get("transaction") or lid) in done_txns:
+            continue  # déjà finalisé : le suivi n'apporte plus rien
+        state = (lab.get("tracking_state") or {}).get("state")
+        if wanted is None:
+            if state == TRACKING_DELIVERED:
+                continue
+            age = tracking_age_hours(lab, now)
+            if age is not None and age < min_age_hours:
+                continue
+        todo.append((tracking_age_hours(lab, now), lab))
+    # les jamais vérifiés d'abord, puis les vérifications les plus anciennes
+    todo.sort(key=lambda item: (item[0] is not None, item[0] or 0))
+    todo = [lab for _, lab in todo][:max(1, limit)]
+    if not todo:
+        return {"checked": 0, "shipped": 0, "errors": [], "results": [], "moved": [], "moved_states": []}
+
+    results, errors, moved, moved_states = [], [], [], []
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        for lab, res in zip(todo, pool.map(lambda l: tracking_check(l, now), todo)):
+            old = (lab.get("tracking_state") or {}).get("state")
+            new = res.get("state")
+            was_shipped = tracking_shipped({"state": old})
+            is_shipped = tracking_shipped(res)
+            results.append({"id": lab["id"], "state": new, "label": res.get("label"),
+                            "date": res.get("date"), "carrier": res.get("carrier")})
+            if is_shipped and not was_shipped:
+                moved.append(lab["id"])  # le colis vient de partir : la commande change de catégorie
+            elif old != new and new not in (TRACKING_ERROR, TRACKING_UNKNOWN):
+                moved_states.append({"id": lab["id"], "from": old, "to": new})
+            elif since_dt is not None and is_shipped:
+                # état déjà écrit par un passage très récent : on sait quand le colis est parti
+                when = res.get("date") or lab.get("tracking_at")
+                if when:
+                    moved.append(lab["id"])  # le colis est parti : c'est ce qu'on annonce
+            if new in (TRACKING_ERROR, TRACKING_UNKNOWN):
+                errors.append({"id": lab["id"], "error": res.get("label")})
+    return {"checked": len(results), "shipped": sum(1 for r in results if tracking_shipped(r)),
+            "errors": errors, "results": results, "moved": moved, "moved_states": moved_states}
