@@ -1,0 +1,26 @@
+# Données privées : ne JAMAIS committer (réglages IMAP, mot de passe en clair, PDF bordereaux)
+data/
+
+# Secrets locaux
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Scripts et captures de test (hors projet)
+test_*.py
+seed.py
+check_js.py
+dbg*.py
+mkdebug.py
+debug_cycle.py
+*.png
+
+# Divers
+*.log
+*.zip
+.DS_Store
+Thumbs.db

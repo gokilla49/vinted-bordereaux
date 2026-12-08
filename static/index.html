@@ -1,0 +1,447 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bordereaux Vinted</title>
+<link rel="stylesheet" href="/static/style.css">
+<style>
+  #drop { border: 2px dashed var(--line); border-radius: 12px; padding: 14px; text-align: center; color: var(--muted); margin-bottom: 16px; }
+  #drop.over { border-color: var(--accent); background: var(--ok-bg); color: var(--text); }
+  .group { background: var(--card); border: 1px solid var(--line); border-radius: 12px; margin-bottom: 10px; overflow: hidden; }
+  .ghead { display: flex; align-items: center; gap: 12px; padding: 10px 14px; flex-wrap: wrap; }
+  .ghead h3 { font-size: 15px; margin: 0; flex: 1 1 200px; font-weight: 600; }
+  .badge { background: var(--ok-bg); color: var(--accent); border-radius: 999px; padding: 2px 10px; font-size: 13px; font-weight: 600; }
+  /* ----- sections de catégories ----- */
+  .cat { margin: 0 0 26px; }
+  .cathead { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 0 2px 8px; border-bottom: 2px solid var(--line); margin-bottom: 12px; }
+  .cathead h2 { font-size: 17px; margin: 0; }
+  .cathead .meta { flex: 1 1 260px; margin: 0; }
+  .cathead .badge { font-size: 14px; }
+  .cat-A_ENVOYER .cathead { border-bottom-color: var(--bad); }
+  .cat-A_ENVOYER .cathead h2 { color: var(--bad); }
+  .cat-ENVOYE .cathead { border-bottom-color: var(--warn); }
+  .cat-ENVOYE .cathead h2 { color: var(--warn); }
+  .cat-TERMINE .cathead { border-bottom-color: var(--ok); }
+  .cat-TERMINE .cathead h2 { color: var(--ok); }
+  .cat-ANNULE .cathead { border-bottom-color: var(--line); }
+  .cat-ANNULE .cathead h2 { color: var(--muted); }
+  .cat-ANNULE .group { opacity: .75; }
+  .catskip { margin: 0 2px 4px; font-style: italic; }
+  .row { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; padding: 10px 14px; border-top: 1px solid var(--line); }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .actions button, .actions a { padding: 5px 10px; font-size: 13px; }
+  .tag { display: inline-block; border-radius: 6px; padding: 1px 8px; font-size: 12px; font-weight: 600; }
+  .tag.ok { background: var(--ok-bg); color: var(--accent); }
+  .tag.warn { background: var(--warn-bg); color: var(--warn); }
+  .tag.muted { background: var(--bg); color: var(--muted); border: 1px solid var(--line); }
+  .trk { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
+  .events { list-style: none; padding: 0; margin: 10px 0 0; max-height: 220px; overflow: auto; }
+  .events li { padding: 5px 0; border-top: 1px solid var(--line); font-size: 13px; }
+  .events .when { color: var(--muted); margin-right: 8px; font-variant-numeric: tabular-nums; }
+  footer { position: fixed; left: 0; right: 0; bottom: 0; background: var(--card); border-top: 1px solid var(--line); }
+  footer .bar { justify-content: space-between; }
+  @media (max-width: 560px) { .row { grid-template-columns: auto 1fr; } .actions { grid-column: 2; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <h1>Vinted</h1>
+    <nav><a class="on" href="/">Bordereaux</a><a href="/ventes">Ventes &amp; bénéfices</a></nav>
+    <button id="track" title="Interroge Colissimo, Chronopost et Vinted Go pour chaque n° de suivi">Vérifier les suivis</button>
+    <button id="sync" class="primary">Synchroniser ma boîte mail</button>
+    <button data-settings title="Connexion à ta boîte mail, dossier, redémarrage">Réglages</button>
+    <label class="btn">Ajouter des .eml<input id="file" type="file" accept=".eml" multiple hidden></label>
+  </div>
+</header>
+
+<main>
+  <div id="drop">Dépose ici des fichiers .eml de Vinted</div>
+  <p id="msg"></p>
+  <div id="list"></div>
+</main>
+
+<footer>
+  <div class="bar">
+    <span id="selcount" class="meta">Aucun bordereau sélectionné</span>
+    <button id="mergesel" class="primary" disabled>Fusionner la sélection en un PDF</button>
+  </div>
+</footer>
+
+<div class="modal-bg" id="trk-bg" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="trk-title">
+    <div class="mhead">
+      <h2 id="trk-title">Suivi du colis</h2>
+      <button class="x" id="trk-close" title="Fermer" aria-label="Fermer">✕</button>
+    </div>
+    <p class="meta" id="trk-article"></p>
+
+    <label for="trk-num">Numéro de suivi<input id="trk-num" type="text" spellcheck="false" autocapitalize="characters"></label>
+    <label for="trk-carrier">Transporteur<select id="trk-carrier"></select></label>
+
+    <p class="meta" id="trk-state">Aucun suivi vérifié pour l'instant.</p>
+    <ul class="events" id="trk-events"></ul>
+    <p id="trk-msg" class="meta"></p>
+
+    <div class="mfoot">
+      <button id="trk-check">Vérifier maintenant</button>
+      <a class="btn" id="trk-link" target="_blank" rel="noopener" hidden>Page du transporteur</a>
+      <span class="sp"></span>
+      <button id="trk-sent">Marquer envoyé</button>
+      <button id="trk-save" class="primary">Enregistrer</button>
+    </div>
+    <p class="meta">Le suivi est interrogé sur les services publics de Colissimo/Chronopost et de Vinted Go,
+      sans compte : aucun identifiant n'est envoyé. Mondial Relay n'expose pas de suivi public : utilise
+      « Page du transporteur » puis « Marquer envoyé ». La vérification se lance aussi après chaque synchro.</p>
+  </div>
+</div>
+
+<script src="/static/settings.js"></script>
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let state = { categories: [], now: null, imap: false, carriers: [], tracking_states: {} };
+const selected = new Set();
+const labelById = new Map();
+let trkId = null;
+let seenChanges = null;      // changements déjà annoncés (évite de répéter le même message)
+const REFRESH_MS = 5 * 60 * 1000;  // la page se rafraîchit seule (suivi automatique côté serveur)
+
+function say(text, err = false) { const m = $('#msg'); m.textContent = text; m.className = err ? 'err' : ''; }
+
+function dayOf(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return isNaN(d) ? '' : d.toLocaleDateString('fr-FR');
+}
+
+function deadlineChip(iso) {
+  if (!iso) return '';
+  const hours = (new Date(iso) - new Date(state.now)) / 36e5;
+  if (hours < 0) return '<span class="chip late">expiré</span>';
+  if (hours < 48) return '<span class="chip soon">bientôt</span>';
+  return '';
+}
+
+function render() {
+  const list = $('#list');
+  const total = state.categories.reduce((n, c) => n + c.labels.length, 0);
+  if (!total) {
+    list.innerHTML = `<div class="empty">Aucun bordereau pour l'instant.<br>
+      ${state.imap ? 'Clique sur « Synchroniser ma boîte mail ».' : 'Clique sur « Réglages » pour connecter ta boîte mail.'}</div>`;
+    updateSel(); return;
+  }
+  list.innerHTML = state.categories.map(c => {
+    const groups = groupByArticle(c.labels);
+    return `<section class="cat cat-${esc(c.key)}">
+      <div class="cathead">
+        <h2>${esc(c.title)}</h2>
+        <span class="badge">${c.labels.length}</span>
+        <p class="meta">${esc(c.hint)}</p>
+      </div>
+      ${c.labels.length ? groups.map(g => `<div class="group">${groupHtml(g)}</div>`).join('')
+        : '<p class="meta catskip">Aucun bordereau dans cette catégorie.</p>'}
+    </section>`;
+  }).join('');
+  updateSel();
+}
+
+// les bordereaux d'un même article sont regroupés (fusion possible)
+function groupByArticle(labels) {
+  const m = new Map();
+  labels.forEach(l => {
+    if (!m.has(l.group)) m.set(l.group, { key: l.group, article: l.article, photo: l.photo, labels: [] });
+    m.get(l.group).labels.push(l);
+  });
+  return [...m.values()].sort((a, b) => (a.article || '').localeCompare(b.article || ''));
+}
+
+function trackHtml(l) {
+  if (!l.tracking) return `<span class="tag muted">pas de n° de suivi</span>`;
+  const num = l.tracking_url
+    ? `<a href="${esc(l.tracking_url)}" target="_blank" rel="noopener">${esc(l.tracking)}</a>`
+    : esc(l.tracking);
+  const carrier = l.carrier && l.carrier !== 'inconnu' ? ` · ${esc(l.carrier_label)}` : '';
+  return `N° suivi <b>${num}</b>${carrier}`;
+}
+
+// ce qui a fait passer le bordereau en « envoyés » : toi, le transporteur, ou l'échéance
+function sentHtml(l) {
+  if (l.category === 'TERMINE') return l.since ? ` · finalisée le ${dayOf(l.since)}` : '';
+  if (l.sent_source === 'manuel') return ` · <span class="tag ok">envoyé</span> marqué à la main le ${dayOf(l.sent_at)}`;
+  if (l.sent_source === 'suivi') {
+    return ` · <span class="tag ok">envoyé</span> ${esc(l.tracking_state_label || 'suivi')}${l.sent_at ? ' le ' + dayOf(l.sent_at) : ''}`;
+  }
+  if (l.sent_source === 'delai') return ` · <span class="tag warn">envoyé</span> échéance dépassée le ${dayOf(l.sent_at)}`;
+  const t = l.tracking_state;
+  if (t && t.state) return ` · suivi : ${esc(l.tracking_state_label || t.state)}${t.date ? ' (' + dayOf(t.date) + ')' : ''}`;
+  return '';
+}
+
+const chipForRow = (l) => (l.sent_source && l.sent_source !== 'delai') || l.category === 'TERMINE' || l.category === 'ANNULE'
+  ? '' : deadlineChip(l.deadline);
+
+function groupHtml(g) {
+  const ids = g.labels.map(l => l.id);
+  const dup = g.labels.length > 1;
+  return `<div class="ghead">
+      ${g.photo ? `<img class="thumb" src="${esc(g.photo)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}
+      <h3>${esc(g.article)}</h3>
+      ${dup ? `<span class="badge">${g.labels.length} bordereaux</span>
+        <a class="btn primary" href="/merge?ids=${ids.map(encodeURIComponent).join(',')}" target="_blank">Fusionner le groupe</a>` : ''}
+    </div>
+    ${g.labels.map(l => `<div class="row">
+      <input type="checkbox" data-id="${esc(l.id)}" ${selected.has(l.id) ? 'checked' : ''}>
+      <div class="meta">
+        ${trackHtml(l)} · transaction ${esc(l.transaction)}<br>
+        ${esc(l.weight || '')} · ${l.category === 'A_ENVOYER'
+          ? `à envoyer avant le <b>${esc(l.deadline_raw || '—')}</b>`
+          : `échéance d'envoi : <b>${esc(l.deadline_raw || '—')}</b>`}${chipForRow(l)}${sentHtml(l)}
+      </div>
+      <div class="actions">
+        <a class="btn" href="/pdf/${encodeURIComponent(l.id)}" target="_blank">Ouvrir</a>
+        <button data-track="${esc(l.id)}" title="Voir / corriger le n° de suivi et l'état du colis">Suivi</button>
+        ${l.category === 'TERMINE' ? '' : `<button data-sent="${esc(l.id)}" data-on="${l.manual_sent_at ? '0' : '1'}"
+          title="${l.manual_sent_at ? "Annuler le marquage manuel" : "Marquer ce colis comme envoyé sans attendre l'échéance"}">
+          ${l.manual_sent_at ? "Annuler l'envoi" : 'Marquer envoyé'}</button>`}
+        <button data-del="${esc(l.id)}" title="Retirer de la liste">✕</button>
+      </div>
+    </div>`).join('')}`;
+}
+
+function updateSel() {
+  const n = selected.size;
+  $('#selcount').textContent = n ? `${n} bordereau${n > 1 ? 'x' : ''} sélectionné${n > 1 ? 's' : ''}` : 'Aucun bordereau sélectionné';
+  $('#mergesel').disabled = n === 0;
+}
+
+async function load() {
+  const r = await fetch('/api/labels');
+  const d = await r.json();
+  // chaque bordereau est servi une seule fois, dans sa catégorie
+  const cats = d.categories || [];
+  state = { categories: cats, now: d.now, imap: d.imap_configured,
+            carriers: d.carriers || [], tracking_states: d.tracking_states || {} };
+  labelById.clear();
+  cats.forEach(c => c.labels.forEach(l => labelById.set(l.id, l)));
+  const ids = new Set(labelById.keys());
+  [...selected].forEach(i => { if (!ids.has(i)) selected.delete(i); });
+  render();
+  fillCarrierSelect();
+  announceAutoChanges();
+}
+
+// le serveur vérifie les suivis tout seul : on annonce ce qui a bougé depuis le dernier chargement
+async function announceAutoChanges() {
+  try {
+    const h = await fetch('/api/health', { cache: 'no-store' }).then(r => r.json());
+    const a = h.auto_tracking;
+    if (!a) return;
+    const shipped = (a.changes && a.changes.shipped) || [];
+    const states = (a.changes && a.changes.states) || [];
+    const key = `${a.last_check}|${shipped.join(',')}|${states.map(s => s.id + s.to).join(',')}`;
+    if (seenChanges === null) { seenChanges = key; return; }  // 1er chargement : rien à annoncer
+    if (key === seenChanges) return;
+    seenChanges = key;
+    if (!shipped.length && !states.length) return;
+    const name = id => (labelById.get(id) || {}).article || id;
+    const parts = [];
+    if (shipped.length) parts.push(`colis parti${shipped.length > 1 ? 's' : ''} : ${shipped.map(name).join(', ')}`);
+    if (states.length) parts.push(`suivi mis à jour : ${states.map(s => `${name(s.id)} (${stateName(s.to)})`).join(', ')}`);
+    say(`Vérification automatique des suivis — ${parts.join(' ; ')}.`);
+  } catch { /* santé indisponible : on continue sans message */ }
+}
+
+function stateName(key) {
+  return (state.tracking_states && state.tracking_states[key]) || key;
+}
+
+// ---------- suivi de colis : marquer envoyé / corriger le n° / vérifier ----------
+async function toggleSent(id, on) {
+  const r = await fetch(`/api/labels/${encodeURIComponent(id)}/sent`, { method: on ? 'POST' : 'DELETE' });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) { say(d.error || 'Impossible de modifier ce bordereau.', true); return; }
+  say(on ? 'Bordereau marqué comme envoyé.' : 'Marquage annulé : le bordereau retrouve sa catégorie automatique.');
+  await load();
+  if (trkId === id) { const l = labelById.get(id); if (l) { $('#trk-sent').textContent = l.manual_sent_at ? "Annuler l'envoi" : 'Marquer envoyé'; $('#trk-sent').dataset.on = l.manual_sent_at ? '0' : '1'; } }
+}
+
+function fillCarrierSelect() {
+  const sel = $('#trk-carrier');
+  if (!sel) return;
+  const current = sel.value;
+  sel.innerHTML = `<option value="">Détection automatique (d'après le n°)</option>` +
+    state.carriers.filter(c => c.key !== 'inconnu')
+      .map(c => `<option value="${esc(c.key)}">${esc(c.label)}</option>`).join('');
+  if (current) sel.value = current;
+}
+
+function renderTrkState(l) {
+  const t = l.tracking_state || null;
+  const bits = [];
+  if (l.carrier && l.carrier !== 'inconnu') bits.push(esc(l.carrier_label));
+  else if (l.tracking) bits.push('transporteur non reconnu : choisis-le ci-dessous');
+  if (t && t.checked_at) bits.push(`vérifié le ${dayOf(t.checked_at)}`);
+  let html = bits.join(' · ');
+  if (t) {
+    html += `<br><b>${esc(l.tracking_state_label || t.state || '')}</b>`;
+    if (t.label) html += ` — ${esc(t.label)}`;
+    if (t.date) html += ` <span class="meta">(${dayOf(t.date)})</span>`;
+  }
+  $('#trk-state').innerHTML = html || 'Aucun suivi vérifié pour l\'instant.';
+  $('#trk-events').innerHTML = ((t && t.events) || []).map(e =>
+    `<li><span class="when">${esc(String(e.date || '').slice(0, 16).replace('T', ' '))}</span>${esc(e.label || '')}</li>`).join('');
+  const a = $('#trk-link');
+  a.href = l.tracking_url || '#';
+  a.hidden = !l.tracking_url;
+}
+
+function openTracking(id) {
+  const l = labelById.get(id);
+  if (!l) return;
+  trkId = id;
+  $('#trk-article').textContent = `${l.article} — transaction ${l.transaction || '—'}`;
+  $('#trk-num').value = l.tracking || '';
+  $('#trk-carrier').value = (l.carrier && l.carrier !== 'inconnu') ? l.carrier : '';
+  $('#trk-sent').textContent = l.manual_sent_at ? "Annuler l'envoi" : 'Marquer envoyé';
+  $('#trk-sent').dataset.on = l.manual_sent_at ? '0' : '1';
+  $('#trk-msg').textContent = '';
+  renderTrkState(l);
+  $('#trk-bg').hidden = false;
+  $('#trk-num').focus();
+}
+
+async function saveTracking() {
+  if (!trkId) return;
+  const body = { tracking: $('#trk-num').value.trim(), carrier: $('#trk-carrier').value };
+  const r = await fetch(`/api/labels/${encodeURIComponent(trkId)}`, {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) { $('#trk-msg').textContent = d.error || 'Enregistrement impossible.'; return; }
+  $('#trk-msg').textContent = 'Suivi enregistré.';
+  await load();
+  const l = labelById.get(trkId);
+  if (l) { $('#trk-num').value = l.tracking || ''; renderTrkState(l); }
+}
+
+async function checkTracking() {
+  if (!trkId) return;
+  const b = $('#trk-check');
+  b.disabled = true; $('#trk-msg').textContent = 'Interrogation du transporteur…';
+  try {
+    const r = await fetch(`/api/labels/${encodeURIComponent(trkId)}/tracking`, { method: 'POST' });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { $('#trk-msg').textContent = d.error || 'Suivi indisponible.'; return; }
+    $('#trk-msg').textContent = d.shipped
+      ? 'Colis parti : le bordereau passe en « envoyés ».'
+      : (d.tracking && d.tracking.label) || 'Suivi récupéré.';
+    await load();
+    const l = labelById.get(trkId);
+    if (l) { $('#trk-num').value = l.tracking || ''; renderTrkState(l); }
+  } catch { $('#trk-msg').textContent = 'Erreur réseau.'; }
+  b.disabled = false;
+}
+
+$('#track').onclick = async () => {
+  const b = $('#track');
+  b.disabled = true; say('Vérification des suivis (Colissimo, Chronopost, Vinted Go)…');
+  try {
+    const r = await fetch('/api/tracking/check', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) say(d.error || 'Vérification impossible.', true);
+    else {
+      const parts = [`${d.checked} suivi(s) vérifié(s)`];
+      if (d.shipped) parts.push(`${d.shipped} colis détecté(s) comme envoyé(s)`);
+      if (d.errors && d.errors.length) parts.push(`${d.errors.length} indisponible(s)`);
+      say(parts.join(', ') + '.');
+    }
+  } catch { say('Erreur réseau.', true); }
+  b.disabled = false;
+  await load();
+};
+
+$('#list').addEventListener('change', e => {
+  const id = e.target.dataset.id; if (!id) return;
+  e.target.checked ? selected.add(id) : selected.delete(id); updateSel();
+});
+$('#list').addEventListener('click', async e => {
+  const del = e.target.dataset.del;
+  if (del) {
+    await fetch('/api/labels/' + encodeURIComponent(del), { method: 'DELETE' });
+    selected.delete(del); load(); return;
+  }
+  const trk = e.target.dataset.track;
+  if (trk) { openTracking(trk); return; }
+  const sent = e.target.dataset.sent;
+  if (sent) { await toggleSent(sent, e.target.dataset.on === '1'); }
+});
+$('#mergesel').onclick = () => window.open('/merge?ids=' + [...selected].map(encodeURIComponent).join(','), '_blank');
+
+const summary = d => {
+  const parts = [];
+  if (d.labels) parts.push(`${d.labels} bordereau${d.labels > 1 ? 'x' : ''}`);
+  if (d.sales) parts.push(`${d.sales} vente${d.sales > 1 ? 's' : ''}`);
+  if (d.tracking && d.tracking.shipped) parts.push(`${d.tracking.shipped} colis détecté${d.tracking.shipped > 1 ? 's' : ''} comme envoyé${d.tracking.shipped > 1 ? 's' : ''}`);
+  return parts.length ? `Ajouté : ${parts.join(' et ')}.` : 'Rien de nouveau.';
+};
+
+$('#sync').onclick = async () => {
+  if (!state.imap) { say('Connecte d\'abord ta boîte mail dans les réglages.'); openSettings(); return; }
+  const b = $('#sync'); b.disabled = true; say('Lecture de la boîte mail…');
+  try {
+    const r = await fetch('/api/sync', { method: 'POST' }); const d = await r.json();
+    if (!r.ok) { say(d.error, true); if (d.needs_setup) openSettings(); } else say(summary(d));
+  } catch { say('Erreur réseau.', true); }
+  b.disabled = false; load();
+};
+
+window.addEventListener('settings-saved', () => {
+  say('Boîte mail configurée. Clique sur « Synchroniser ma boîte mail ».');
+  load();
+});
+
+async function upload(files) {
+  const fd = new FormData(); [...files].forEach(f => fd.append('files', f));
+  const r = await fetch('/api/upload', { method: 'POST', body: fd }); const d = await r.json();
+  say(summary(d) + (d.skipped ? ` ${d.skipped} fichier(s) ignoré(s) (pas un mail Vinted reconnu).` : ''));
+  load();
+}
+$('#file').onchange = e => upload(e.target.files);
+const drop = $('#drop');
+['dragover', 'dragenter'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', e => upload(e.dataTransfer.files));
+
+// modale « Suivi du colis »
+$('#trk-close').onclick = () => { $('#trk-bg').hidden = true; };
+$('#trk-bg').addEventListener('click', e => { if (e.target === $('#trk-bg')) $('#trk-bg').hidden = true; });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') $('#trk-bg').hidden = true; });
+$('#trk-save').onclick = saveTracking;
+$('#trk-check').onclick = checkTracking;
+$('#trk-sent').onclick = e => { if (trkId) toggleSent(trkId, e.currentTarget.dataset.on === '1'); };
+$('#trk-num').addEventListener('keydown', e => { if (e.key === 'Enter') saveTracking(); });
+
+// rattrapage : si le serveur a raté un passage, la page relance elle-même une vérification
+setInterval(async () => {
+  if (document.hidden || !$('#trk-bg').hidden) return;
+  await autoCheck();
+}, REFRESH_MS);
+
+async function autoCheck() {
+  try {
+    const h = await fetch('/api/health', { cache: 'no-store' }).then(r => r.json());
+    const last = h.auto_tracking && h.auto_tracking.last_check;
+    const age = last ? Date.now() - new Date(last).getTime() : Infinity;
+    if (age < 45 * 60 * 1000) return;        // le dernier passage est récent : rien à faire
+    const r = await fetch('/api/tracking/check', { method: 'POST',
+      headers: { 'Content-Type': 'application/json' }, body: '{"limit":20}' });
+    if (r.ok) await load();
+  } catch { /* serveur momentanément indisponible */ }
+}
+
+load();
+</script>
+</body>
+</html>
