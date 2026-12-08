@@ -465,6 +465,15 @@ def api_settings_test():
 
 
 
+@app.get("/favicon.ico")
+def favicon():
+    """Icône de l'onglet / de la fenêtre (évite un 404 dans les journaux)."""
+    ico = BASE / "static" / "icon.ico"
+    if ico.exists():
+        return send_file(ico, mimetype="image/x-icon")
+    return Response(status=204)
+
+
 @app.get("/api/health")
 def api_health():
     return jsonify({

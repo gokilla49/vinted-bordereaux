@@ -49,8 +49,19 @@ def _free_port(pref):
 
 
 def _icon_image(size=64):
-    """Icône de l'application (pastille verte + initiales), sans fichier externe."""
-    from PIL import Image, ImageDraw, ImageFont
+    """Icône de l'application : le fichier static/icon.png s'il existe, sinon dessinée."""
+    from PIL import Image
+
+    from .storage import BASE
+
+    png = BASE / "static" / "icon.png"
+    if png.exists():
+        try:
+            return Image.open(png).convert("RGBA").resize((size, size))
+        except Exception:
+            pass
+
+    from PIL import ImageDraw, ImageFont
 
     img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
