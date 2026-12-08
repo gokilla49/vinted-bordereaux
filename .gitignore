@@ -24,3 +24,8 @@ debug_cycle.py
 *.zip
 .DS_Store
 Thumbs.db
+
+# Sorties de compilation (PyInstaller / Inno Setup)
+build/
+dist/
+packaging/Output/

@@ -1,4 +1,4 @@
-"""Fenêtre de l'application, icône de notification et instance unique.
+﻿"""Fenêtre de l'application, icône de notification et instance unique.
 
 Le serveur Flask reste local (127.0.0.1) et sert uniquement la fenêtre : l'utilisateur ne voit
 jamais de navigateur. La fenêtre s'appuie sur WebView2 (moteur Edge fourni par Windows 10/11).
@@ -52,9 +52,9 @@ def _icon_image(size=64):
     """Icône de l'application : le fichier static/icon.png s'il existe, sinon dessinée."""
     from PIL import Image
 
-    from .storage import BASE
+    from .storage import STATIC
 
-    png = BASE / "static" / "icon.png"
+    png = STATIC / "icon.png"
     if png.exists():
         try:
             return Image.open(png).convert("RGBA").resize((size, size))

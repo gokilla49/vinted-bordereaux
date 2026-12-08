@@ -6,11 +6,23 @@ passe par l'API en bas de ce fichier, ce qui permettra de remplacer les JSON par
 """
 import json
 import os
+import sys
 from pathlib import Path
 
-# Racine du projet = dossier qui contient app.py (et non le dossier du paquet).
-BASE = Path(__file__).resolve().parent.parent
-DATA = BASE / "data"
+_FROZEN = bool(getattr(sys, "frozen", False))
+
+# Deux racines distinctes :
+# - ASSETS : ressources embarquées, en lecture seule (static/, icônes). Dans l'exécutable
+#   empaqueté (Phase 2), PyInstaller les extrait dans sys._MEIPASS.
+# - BASE : données et configuration, en écriture. À côté de l'exécutable pour une version
+#   installée, à côté du code en développement.
+ASSETS = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
+STATIC = ASSETS / "static"
+BASE = Path(sys.executable).parent if _FROZEN else Path(__file__).resolve().parent.parent
+# VINTED_DATA permet de partager une même base entre plusieurs installations, par exemple
+# pour une version installée qui doit utiliser les données du partage réseau :
+#   setx VINTED_DATA "\\TRUENAS\projet-documents\vinted-bordereaux\data"
+DATA = Path(os.environ["VINTED_DATA"]).expanduser() if os.environ.get("VINTED_DATA") else BASE / "data"
 PDFS = DATA / "pdfs"
 DB = DATA / "labels.json"
 SETTINGS_FILE = DATA / "settings.json"

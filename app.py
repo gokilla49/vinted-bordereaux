@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 """Vinted bordereaux + ventes : lit les mails Vinted de ta boîte (IMAP, lecture seule) ou des .eml déposés.
 
 - mails « Bordereau d'envoi Vinted »  -> PDF + article, regroupement et fusion
@@ -48,7 +48,7 @@ from werkzeug.serving import make_server
 from vinted.parsing import (USER_FIELDS, body_lines, html_to_lines, msg_dt, norm_key,
                             parse_completed, parse_deadline, parse_label, parse_price, parse_sales)
 from vinted.storage import (BASE, CONFIRM_DELAY_DAYS, DATA, DB, ENV_DEFAULTS, LOG_FILE,
-                            PDFS, SETTINGS_FILE, db_load, db_save, env_int as _env_int)
+                            PDFS, SETTINGS_FILE, STATIC, db_load, db_save, env_int as _env_int)
 from vinted.tracking import (CARRIERS, TRACKING_DELIVERED, TRACKING_ERROR, TRACKING_STATE_LABELS, TRACKING_UNKNOWN,
                             carrier_detect, label_carrier, norm_tracking, tracking_age_hours, tracking_check, tracking_shipped, tracking_url)
 from vinted.mailbox import (imap_configured, imap_connect, imap_folders, imap_hint, mailbox_arg, settings_load, settings_public, settings_save)
@@ -63,7 +63,7 @@ STARTED_AT = datetime.now()
 _restart_lock = threading.Lock()
 _restarting = [False]
 
-app = Flask(__name__, static_folder=str(BASE / "static"))
+app = Flask(__name__, static_folder=str(STATIC))
 
 
 
@@ -468,7 +468,7 @@ def api_settings_test():
 @app.get("/favicon.ico")
 def favicon():
     """Icône de l'onglet / de la fenêtre (évite un 404 dans les journaux)."""
-    ico = BASE / "static" / "icon.ico"
+    ico = STATIC / "icon.ico"
     if ico.exists():
         return send_file(ico, mimetype="image/x-icon")
     return Response(status=204)

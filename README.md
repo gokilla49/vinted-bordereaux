@@ -10,7 +10,19 @@ Web app locale qui lit tes mails Vinted (ou des .eml que tu déposes) :
 
 Elle ne se connecte jamais à Vinted : uniquement à ta boîte mail, en lecture seule.
 
-## Lancer
+## Installer l'application (Windows 10 22H2 / 11)
+
+1. Double-clique sur **`BordereauxVentes-Setup-2.2.exe`**.
+2. Suis l'assistant (aucun droit administrateur demandé, installation pour ton compte).
+   Tu peux cocher « raccourci sur le Bureau » et « démarrer avec Windows ».
+3. Lance **Bordereaux & Ventes** depuis le raccourci : la fenêtre s'ouvre, comme n'importe
+   quelle application Windows. Aucun navigateur, aucune console, aucun Python à installer.
+
+La croix de la fenêtre ne quitte pas l'application : elle continue dans la **zone de
+notification** (icône près de l'horloge) pour surveiller les colis. Clic droit sur l'icône →
+*Ouvrir*, *Vérifier les suivis*, *Quitter*. Désinstallation : Paramètres → Applications.
+
+## Lancer depuis les sources (développement)
 
 Dans le dossier, deux commandes, l'une après l'autre :
 
@@ -19,12 +31,25 @@ pip install -r requirements.txt
 python app.py
 ```
 
-Puis ouvre http://127.0.0.1:5173
+La fenêtre s'ouvre automatiquement. Options : `--port 8080` (port différent),
+`--no-gui` (serveur seul, sans fenêtre, pour les tests).
 
-Sur Windows, tu peux aussi **double-cliquer sur `Lancer Vinted.bat`** : il trouve Python tout seul
-et démarre l'appli. Il fonctionne aussi quand le dossier est sur un partage réseau
-(chemin `\\NAS\...`) : il transmet le chemin complet du script à Python.
-Port différent : `python app.py --port 8080`.
+Sur Windows, tu peux aussi **double-cliquer sur `Lancer Vinted.bat`** : il trouve Python tout
+seul et démarre l'application. Il fonctionne aussi quand le dossier est sur un partage réseau
+(chemin `\\NAS\...`).
+
+## Reconstruire l'exécutable et l'installeur
+
+```powershell
+powershell -NoProfile -File packaging\build.ps1
+```
+
+- `dist\BordereauxVentes\BordereauxVentes.exe` : le programme (mode « dossier », démarrage rapide).
+- `packaging\Output\BordereauxVentes-Setup-2.2.exe` : l'installeur à distribuer.
+
+Prérequis sur la machine de compilation : `pip install -r requirements.txt` (inclut PyInstaller)
+et Inno Setup 7. WebView2 est fourni par Windows 10 22H2 et Windows 11 ; l'installeur prévient
+s'il manque.
 
 ## Connecter la boîte mail
 
@@ -54,6 +79,17 @@ Sans IMAP, tu peux glisser des fichiers `.eml` dans les pages.
 ## Données
 
 Tout est dans le dossier `data/` (JSON + PDF), rien ne sort de ta machine. Les coûts que tu saisis ne sont jamais écrasés par une nouvelle synchronisation.
+
+L'emplacement de `data/` suit le programme : à côté de l'exécutable pour une version installée,
+à côté du code en développement. Pour partager une même base entre plusieurs PC (ou entre une
+version installée et le dossier du NAS), définis la variable d'environnement `VINTED_DATA` :
+
+```
+setx VINTED_DATA "\\TRUENAS\projet-documents\vinted-bordereaux\data"
+```
+
+Mises à jour et désinstallation ne touchent jamais à `data/` : seuls les fichiers du programme
+sont remplacés ou supprimés.
 
 Le mot de passe est enregistré **en clair** dans `data/settings.json` : l'appli n'écoute que sur
 `127.0.0.1`, mais si le dossier est posé sur un partage réseau, **le fichier devient lisible par
