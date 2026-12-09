@@ -12,8 +12,23 @@ from vinted.storage import ENV_DEFAULTS, SETTINGS_FILE, db_load, db_save
 
 
 # ---------- réglages de la boîte mail ----------
+def _first_account(db=None):
+    """Premier compte enregistré (ou None) : compatibilité avec l'écran de réglages historique."""
+    from vinted import accounts  # import tardif : évite un cycle storage -> mailbox -> accounts
+
+    db = db if db is not None else db_load()
+    items = accounts.list_accounts(db)
+    return items[0]["id"] if items else None
+
+
 def settings_load():
-    """Réglages effectifs : data/settings.json s'il existe, sinon les valeurs de .env."""
+    """Réglages effectifs : première boîte mail enregistrée, sinon data/settings.json, sinon .env."""
+    from vinted import accounts
+
+    db = db_load()
+    aid = _first_account(db)
+    if aid:
+        return accounts.account_cfg(db, aid)
     cfg = dict(ENV_DEFAULTS)
     if SETTINGS_FILE.exists():
         try:
@@ -53,7 +68,19 @@ def imap_configured(cfg=None):
 
 
 def settings_save(patch):
-    """Enregistre les réglages : pris en compte tout de suite, sans redémarrer."""
+    """Enregistre les réglages de la première boîte (créée au besoin) : sans redémarrer."""
+    from vinted import accounts
+
+    db = db_load()
+    aid = _first_account(db)
+    if aid:
+        try:
+            accounts.upsert_account(db, patch, account=aid)
+        except ValueError as e:
+            raise ValueError(str(e))
+        db_save(db)
+        return accounts.account_cfg(db, aid)
+
     old = settings_load()
     cfg = dict(old)
     for k in ("host", "user", "folder"):

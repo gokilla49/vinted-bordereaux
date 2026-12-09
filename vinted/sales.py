@@ -9,6 +9,7 @@ Deux notions distinctes :
 import json
 from datetime import datetime, timedelta
 
+from vinted.accounts import DEFAULT_ID
 from vinted.parsing import (USER_FIELDS, parse_completed, parse_label, parse_sales)
 from vinted.storage import CONFIRM_DELAY_DAYS, PDFS
 from vinted.tracking import CARRIERS, TRACKING_STATE_LABELS, label_carrier, tracking_shipped, tracking_url
@@ -17,18 +18,20 @@ from vinted.tracking import CARRIERS, TRACKING_STATE_LABELS, label_carrier, trac
 # ---------- mails « bordereau » ----------
 
 
-def store_label(info, pdf, db):
+def store_label(info, pdf, db, account=DEFAULT_ID):
     (PDFS / info["pdf"]).write_bytes(pdf)
+    info.setdefault("account", account)
     new = info["id"] not in db["labels"]
     db["labels"][info["id"]] = info
     return new
 
 
-def store_sale(s, db):
+def store_sale(s, db, account=DEFAULT_ID):
     old = db["sales"].get(s["id"])
     if old:  # une re-synchro ne doit jamais écraser tes coûts
         for k in USER_FIELDS:
             s[k] = old.get(k)
+    s.setdefault("account", account)
     db["sales"][s["id"]] = s
     return old is None
 
@@ -36,25 +39,26 @@ def store_sale(s, db):
 # ---------- mail « La transaction est finalisée » ----------
 
 
-def store_completed(c, db):
+def store_completed(c, db, account=DEFAULT_ID):
+    c.setdefault("account", account)
     new = c["id"] not in db["completed"]
     db["completed"][c["id"]] = c
     return new
 
 
-def ingest(msg, db):
-    """Traite un mail (bordereau, vente ou finalisation).
+def ingest(msg, db, account=DEFAULT_ID):
+    """Traite un mail (bordereau, vente ou finalisation) reçu dans la boîte `account`.
 
     Retourne (bordereaux_nouveaux, ventes_nouvelles, finalisations_nouvelles, reconnu)."""
     lab = parse_label(msg)
     if lab:
-        return (1 if store_label(*lab, db) else 0), 0, 0, True
+        return (1 if store_label(*lab, db, account) else 0), 0, 0, True
     done = parse_completed(msg)
     if done:
-        return 0, 0, (1 if store_completed(done, db) else 0), True
+        return 0, 0, (1 if store_completed(done, db, account) else 0), True
     sales = parse_sales(msg)
     if sales:
-        return 0, sum(1 for s in sales if store_sale(s, db)), 0, True
+        return 0, sum(1 for s in sales if store_sale(s, db, account)), 0, True
     return 0, 0, 0, False
 
 
@@ -67,12 +71,16 @@ def label_dt(l):
 
 
 def sale_label_links(db):
-    """Associe vente et bordereau du même article, dans l'ordre chronologique."""
+    """Associe vente et bordereau du même article, dans l'ordre chronologique.
+
+    Le rapprochement se fait **à l'intérieur d'une même boîte mail** : un article vendu sur la
+    boîte A ne doit jamais être rapproché d'un bordereau de la boîte B.
+    """
     gs, gl, links = {}, {}, {}
     for s in db["sales"].values():
-        gs.setdefault(s["group"], []).append(s)
+        gs.setdefault((s.get("account"), s["group"]), []).append(s)
     for l in db["labels"].values():
-        gl.setdefault(l["group"], []).append(l)
+        gl.setdefault((l.get("account"), l["group"]), []).append(l)
     for g, ss in gs.items():
         ss = sorted(ss, key=lambda s: s["sold_at"] or "")
         free = list(ss)

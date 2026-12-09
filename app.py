@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 """Vinted bordereaux + ventes : lit les mails Vinted de ta boîte (IMAP, lecture seule) ou des .eml déposés.
 
 - mails « Bordereau d'envoi Vinted »  -> PDF + article, regroupement et fusion
@@ -51,7 +51,8 @@ from vinted.storage import (BASE, CONFIRM_DELAY_DAYS, DATA, ENV_DEFAULTS, LOG_FI
                             PDFS, SETTINGS_FILE, STATIC, db_load, db_save, env_int as _env_int)
 from vinted.tracking import (CARRIERS, TRACKING_DELIVERED, TRACKING_ERROR, TRACKING_STATE_LABELS, TRACKING_UNKNOWN,
                             carrier_detect, label_carrier, norm_tracking, tracking_age_hours, tracking_check, tracking_shipped, tracking_url)
-from vinted.mailbox import (imap_configured, imap_connect, imap_folders, imap_hint, mailbox_arg, settings_load, settings_public, settings_save)
+from vinted import accounts
+from vinted.mailbox import (auth_problem, imap_configured, imap_connect, imap_folders, imap_hint, mailbox_arg, settings_load, settings_public, settings_save)
 from vinted.autotracking import (AUTO_TRACKING, auto_tracking_config_load, auto_tracking_start, auto_tracking_state_load, ensure_tracking_fresh, tracking_changes)
 from vinted.sales import (LAB_CATEGORIES, STATUS_CANCELLED, STATUS_CONFIRMED, STATUS_PENDING, ingest, label_categories,
                         label_dt, sale_label_links, sale_statuses)
@@ -64,6 +65,15 @@ _restart_lock = threading.Lock()
 _restarting = [False]
 
 app = Flask(__name__, static_folder=str(STATIC))
+
+# Au démarrage : l'ancienne configuration unique (data/settings.json) devient le compte
+# « default », et les bordereaux/ventes existants lui sont rattachés. Sans effet ensuite.
+try:
+    _boot_db = db_load()
+    if accounts.ensure_default_account(_boot_db):
+        db_save(_boot_db)
+except Exception:
+    pass
 
 
 
@@ -216,44 +226,71 @@ def api_upload():
 
 @app.post("/api/sync")
 def api_sync():
-    cfg = settings_load()
-    if not (cfg["user"] and cfg["password"]):
-        return jsonify({"error": "Boîte mail non configurée : ouvre les réglages pour saisir ton adresse et ton mot de passe.",
-                        "needs_setup": True}), 400
-    try:
-        days = max(1, min(3650, int(request.args.get("days", cfg["days"]))))
-    except (TypeError, ValueError):
-        days = cfg["days"]
+    """Synchronise **toutes les boîtes actives** et rafraîchit le suivi une seule fois à la fin.
+
+    Une boîte en erreur (mot de passe expiré, serveur muet) n'empêche pas les autres de
+    synchroniser : son message est renvoyé sur sa propre ligne.
+    """
     db = db_load()
-    seen = set(db["seen_uids"])
-    labels = sales = completed = 0
-    try:
-        with imap_connect(cfg) as M:
-            M.login(cfg["user"], cfg["password"])
-            typ, _ = M.select(mailbox_arg(cfg["folder"]), readonly=True)  # lecture seule : ne marque rien comme lu
-            if typ != "OK":
-                return jsonify({"error": f"Dossier « {cfg['folder']} » introuvable sur le serveur : choisis-en un autre dans les réglages.",
-                                "needs_setup": True}), 400
-            since = datetime.fromordinal(datetime.now().toordinal() - days).strftime("%d-%b-%Y")
-            crit = (f'(FROM "vinted" SINCE {since} (OR SUBJECT "Bordereau" '
-                    f'(OR SUBJECT "vendu" SUBJECT "transaction")))')
-            typ, data = M.uid("search", None, crit)
-            for uid in (data[0] if data else b"").split():
-                u = uid.decode()
-                if u in seen:
-                    continue
-                typ, md = M.uid("fetch", uid, "(BODY.PEEK[])")
-                if typ != "OK" or not md or not md[0]:
-                    continue
-                msg = email.message_from_bytes(md[0][1], policy=policy.default)
-                nl, ns, nc, _ = ingest(msg, db)
-                labels, sales, completed = labels + nl, sales + ns, completed + nc
-                seen.add(u)
-    except (imaplib.IMAP4.error, OSError, UnicodeError) as e:
-        return jsonify({"error": f"Connexion à la boîte mail impossible : {imap_hint(e)}",
+    accounts.ensure_default_account(db)
+    targets = accounts.active_accounts(db)
+    if not targets:
+        return jsonify({"error": "Aucune boîte mail active : ajoute-en une dans les réglages.",
                         "needs_setup": True}), 400
-    db["seen_uids"] = sorted(seen)
-    # après la boîte mail, on rafraîchit le suivi : un colis déposé fait basculer le bordereau en « envoyé »
+
+    results, labels, sales, completed = {}, 0, 0, 0
+    for acc in targets:
+        aid = acc["id"]
+        try:
+            cfg = accounts.account_cfg(db, aid)
+        except KeyError:
+            continue
+        if not (cfg["user"] and cfg["password"]):
+            results[aid] = {"error": "Adresse ou mot de passe manquant.", "needs_setup": True}
+            continue
+        try:
+            days = max(1, min(3650, int(request.args.get("days", cfg["days"]))))
+        except (TypeError, ValueError):
+            days = cfg["days"]
+        seen = set(acc.get("seen_uids") or [])
+        n_lab = n_sale = n_done = 0
+        try:
+            with imap_connect(cfg) as M:
+                M.login(cfg["user"], cfg["password"])
+                typ, _ = M.select(mailbox_arg(cfg["folder"]), readonly=True)
+                if typ != "OK":
+                    results[aid] = {"error": f"Dossier « {cfg['folder']} » introuvable sur ce serveur."}
+                    continue
+                since = datetime.fromordinal(datetime.now().toordinal() - days).strftime("%d-%b-%Y")
+                crit = (f'(FROM "vinted" SINCE {since} (OR SUBJECT "Bordereau" '
+                        f'(OR SUBJECT "vendu" SUBJECT "transaction")))')
+                typ, data = M.uid("search", None, crit)
+                for uid in (data[0] if data else b"").split():
+                    u = uid.decode()
+                    if u in seen:
+                        continue
+                    typ, md = M.uid("fetch", uid, "(BODY.PEEK[])")
+                    if typ != "OK" or not md or not md[0]:
+                        continue
+                    msg = email.message_from_bytes(md[0][1], policy=policy.default)
+                    nl, ns, nc, _ = ingest(msg, db, aid)
+                    n_lab, n_sale, n_done = n_lab + nl, n_sale + ns, n_done + nc
+                    seen.add(u)
+            acc["seen_uids"] = sorted(seen)
+            acc["last_sync"] = datetime.now().isoformat(timespec="minutes")
+            acc["last_error"] = None
+            results[aid] = {"labels": n_lab, "sales": n_sale, "completed": n_done}
+            labels, sales, completed = labels + n_lab, sales + n_sale, completed + n_done
+        except (imaplib.IMAP4.error, OSError, UnicodeError) as e:
+            hint = imap_hint(e)
+            acc["last_error"] = hint
+            results[aid] = {"error": hint, "needs_setup": auth_problem(e)}
+        except Exception as e:  # une boîte ne doit jamais faire tomber les autres
+            acc["last_error"] = str(e)[:160]
+            results[aid] = {"error": str(e)[:160]}
+        db_save(db)
+
+    # après les boîtes mail, on rafraîchit le suivi une seule fois pour l'ensemble
     tracking = {"checked": 0, "shipped": 0, "errors": []}
     if request.args.get("tracking", "1") != "0":
         try:
@@ -261,7 +298,10 @@ def api_sync():
         except Exception as e:  # le suivi ne doit jamais faire échouer la synchro des mails
             tracking = {"checked": 0, "shipped": 0, "errors": [{"id": None, "error": str(e)[:160]}]}
     db_save(db)
-    return jsonify({"labels": labels, "sales": sales, "completed": completed, "tracking": tracking})
+    ok = any("error" not in r for r in results.values())
+    return jsonify({"labels": labels, "sales": sales, "completed": completed,
+                    "tracking": tracking, "accounts": results,
+                    "all_failed": not ok})
 
 
 @app.get("/pdf/<lid>")
@@ -463,6 +503,80 @@ def api_settings_test():
     })
 
 
+
+
+# ---------- boîtes mail (une ou plusieurs) ----------
+@app.get("/api/accounts")
+def api_accounts():
+    db = db_load()
+    if accounts.ensure_default_account(db):
+        db_save(db)
+    return jsonify({"accounts": [accounts.public_account(a) for a in accounts.list_accounts(db)],
+                    "count": len(accounts.list_accounts(db))})
+
+
+@app.post("/api/accounts")
+def api_account_add():
+    body = request.get_json(silent=True) or {}
+    db = db_load()
+    accounts.ensure_default_account(db)
+    try:
+        acc = accounts.upsert_account(db, body)
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    db_save(db)
+    return jsonify({"ok": True, "account": accounts.public_account(acc)}), 201
+
+
+@app.patch("/api/accounts/<aid>")
+def api_account_update(aid):
+    body = request.get_json(silent=True) or {}
+    db = db_load()
+    if not accounts.get_account(db, aid):
+        abort(404)
+    try:
+        acc = accounts.upsert_account(db, body, account=aid)
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    db_save(db)
+    return jsonify({"ok": True, "account": accounts.public_account(acc)})
+
+
+@app.delete("/api/accounts/<aid>")
+def api_account_delete(aid):
+    db = db_load()
+    if not accounts.get_account(db, aid):
+        abort(404)
+    accounts.remove_account(db, aid)
+    db_save(db)
+    return jsonify({"ok": True})
+
+
+@app.post("/api/accounts/<aid>/test")
+def api_account_test(aid):
+    """Teste la connexion d'une boîte et renvoie ses dossiers (sans rien modifier)."""
+    db = db_load()
+    body = request.get_json(silent=True) or {}
+    if not accounts.get_account(db, aid):
+        abort(404)
+    cfg = accounts.account_cfg(db, aid)
+    for k in ("host", "user", "folder"):
+        if body.get(k):
+            cfg[k] = str(body[k]).strip()
+    if body.get("password"):
+        cfg["password"] = str(body["password"])
+    if body.get("port"):
+        cfg["port"] = int(body["port"])
+    if not (cfg["user"] and cfg["password"]):
+        return jsonify({"error": "Adresse et mot de passe nécessaires pour tester."}), 400
+    try:
+        with imap_connect(cfg, timeout=30) as M:
+            M.login(cfg["user"], cfg["password"])
+            folders = imap_folders(M)
+    except (imaplib.IMAP4.error, OSError, UnicodeError) as e:
+        return jsonify({"error": imap_hint(e), "auth": auth_problem(e)}), 400
+    return jsonify({"ok": True, "folders": folders,
+                    "folder": cfg["folder"] if cfg["folder"] in folders else (folders[0] if folders else "INBOX")})
 
 
 @app.get("/favicon.ico")

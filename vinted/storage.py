@@ -43,7 +43,12 @@ SETTINGS_FILE = DATA / "settings.json"
 LOG_FILE = DATA / "app.log"
 PDFS.mkdir(parents=True, exist_ok=True)
 
-COLLECTIONS = ("labels", "sales", "completed")
+COLLECTIONS = ("labels", "sales", "completed", "accounts")
+
+
+def data_dir():
+    """Dossier de données effectif (même valeur que DATA), pour les modules qui le demandent."""
+    return DATA
 
 
 def load_env():
@@ -114,7 +119,7 @@ def _init(conn):
 
 
 def _empty_db():
-    return {"labels": {}, "sales": {}, "completed": {}, "seen_uids": []}
+    return {"labels": {}, "sales": {}, "completed": {}, "accounts": {}, "seen_uids": []}
 
 
 def _migrate_from_json(db):
