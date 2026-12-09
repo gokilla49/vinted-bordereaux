@@ -1,31 +1,41 @@
 """Fenêtre principale de l'interface native (PySide6).
 
-Étape 1 du passage en natif : le socle. La fenêtre lit directement la base (aucun serveur
-HTTP) et affiche déjà les catégories, leur nombre et une barre d'outils de recherche/tri.
-Les listes de bordereaux elles-mêmes arrivent à l'étape 2.
+Deux pages (bordereaux, ventes), réglages des boîtes mail, synchronisation en tâche de fond.
+Aucun serveur HTTP : la fenêtre lit et écrit directement dans `data/vinted.db`.
 """
 import os
 import sys
-import threading
 
-from PySide6.QtCore import QSize, Qt, QTimer, QUrl
+from PySide6.QtCore import QSize, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QApplication, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit,
-                               QMainWindow, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout,
-                               QWidget)
+                               QMainWindow, QPushButton, QStackedWidget, QVBoxLayout, QWidget)
 
-from vinted import sales
+from vinted import accounts, sales
 from vinted.storage import db_load
 from vinted.ui import theme
 from vinted.ui.actions import import_eml as actions_import
 from vinted.ui.actions import merge_pdfs as actions_merge
 from vinted.ui.labels_view import LabelsView
+from vinted.ui.sales_page import SalesPage
+from vinted.ui.settings_dialog import SettingsDialog
+from vinted.ui.sync import sync_all
 
 APP_TITLE = "Bordereaux & Ventes"
 
 
+class _SyncWorker(QThread):
+    done = Signal(dict)
+
+    def run(self):
+        try:
+            self.done.emit(sync_all())
+        except Exception as exc:  # ne jamais laisser le fil mourir en silence
+            self.done.emit({"ok": False, "message": f"Synchronisation impossible : {exc}"})
+
+
 class CategoryStrip(QWidget):
-    """Bandeau des catégories : nom + compteur + liseré de couleur (remplace le DOM)."""
+    """Bandeau des catégories : nom + compteur + liseré de couleur."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -69,35 +79,41 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle(APP_TITLE)
-        self.resize(1280, 860)
-        self.setMinimumSize(QSize(880, 560))
+        self.resize(1280, 880)
+        self.setMinimumSize(QSize(900, 580))
+        self.setAcceptDrops(True)
         self.colors = theme.palette()
+        self._sync_worker = None
 
         central = QWidget()
         self.setCentralWidget(central)
         outer = QVBoxLayout(central)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
-
         outer.addWidget(self._header())
 
         body = QWidget()
         body_lay = QVBoxLayout(body)
-        body_lay.setContentsMargins(18, 14, 18, 18)
+        body_lay.setContentsMargins(18, 14, 18, 16)
         body_lay.setSpacing(12)
-        # la vue existe avant la barre d'outils : ses signaux s'y connectent
+
         self.view = LabelsView()
         self.view.on_changed = self.refresh
         self.view.on_selection = self._update_merge
-        body_lay.addWidget(self._toolbar())
+
+        self.toolbar = self._toolbar()
+        body_lay.addWidget(self.toolbar)
         self.strip = CategoryStrip()
         body_lay.addWidget(self.strip)
 
-        body_lay.addWidget(self.view, 1)
-        outer.addWidget(body, 1)
+        self.sales_page = SalesPage()
+        self.stack = QStackedWidget()
+        self.stack.addWidget(self.view)
+        self.stack.addWidget(self.sales_page)
+        body_lay.addWidget(self.stack, 1)
 
+        outer.addWidget(body, 1)
         self.status = self.statusBar()
-        self.status.showMessage("Prêt")
         self.refresh()
 
     # ---------- construction ----------
@@ -113,18 +129,22 @@ class MainWindow(QMainWindow):
         lay.addWidget(title)
 
         self.tab_bordereaux = QPushButton("Bordereaux")
-        self.tab_bordereaux.setObjectName("primary")
+        self.tab_bordereaux.setCheckable(True)
+        self.tab_bordereaux.setChecked(True)
         self.tab_ventes = QPushButton("Ventes & bénéfices")
-        self.tab_ventes.setEnabled(False)
-        self.tab_ventes.setToolTip("Étape 5 du plan natif")
+        self.tab_ventes.setCheckable(True)
+        self.tab_bordereaux.clicked.connect(lambda: self._show_page(0))
+        self.tab_ventes.clicked.connect(lambda: self._show_page(1))
         lay.addWidget(self.tab_bordereaux)
         lay.addWidget(self.tab_ventes)
         lay.addStretch(1)
 
         self.sync_btn = QPushButton("Synchroniser les boîtes mail")
         self.sync_btn.setObjectName("primary")
+        self.sync_btn.clicked.connect(self.sync)
         lay.addWidget(self.sync_btn)
         self.settings_btn = QPushButton("Réglages")
+        self.settings_btn.clicked.connect(self.open_settings)
         lay.addWidget(self.settings_btn)
         return header
 
@@ -139,32 +159,52 @@ class MainWindow(QMainWindow):
         lay.addWidget(self.search, 3)
 
         self.sort = QComboBox()
-        self.sort.addItem("Urgence (échéance)", "urgence")
-        self.sort.addItem("Plus récent", "recent")
-        self.sort.addItem("Plus ancien", "ancien")
-        self.sort.addItem("Article A → Z", "article")
-        self.sort.addItem("Transporteur", "transporteur")
-        self.sort.addItem("Montant", "montant")
+        for label, key in (("Urgence (échéance)", "urgence"), ("Plus récent", "recent"),
+                           ("Plus ancien", "ancien"), ("Article A → Z", "article"),
+                           ("Transporteur", "transporteur"), ("Montant", "montant")):
+            self.sort.addItem(label, key)
         lay.addWidget(self.sort, 1)
+
+        self.account_box = QComboBox()
+        self.account_box.setToolTip("Filtrer par boîte mail")
+        self.account_box.setMinimumWidth(160)
+        lay.addWidget(self.account_box, 1)
         lay.addStretch(1)
+
         self.merge_btn = QPushButton("Fusionner")
         self.merge_btn.setEnabled(False)
         self.merge_btn.setToolTip("Fusionner les bordereaux cochés en un seul PDF")
         self.merge_btn.clicked.connect(self._merge_selected)
         lay.addWidget(self.merge_btn)
+
         self.compact_btn = QPushButton("Vue compacte")
         self.compact_btn.setCheckable(True)
         lay.addWidget(self.compact_btn)
 
-        # câblage : recherche, tri, densité
         self.search.textChanged.connect(self._on_search)
         self.sort.currentIndexChanged.connect(
             lambda _i: self.view.set_sort(self.sort.currentData()))
         self.compact_btn.toggled.connect(self.view.set_compact)
+        self.account_box.currentIndexChanged.connect(
+            lambda _i: self.view.set_account(self.account_box.currentData() or ""))
         return bar
 
+    def _show_page(self, index):
+        self.stack.setCurrentIndex(index)
+        self.tab_bordereaux.setChecked(index == 0)
+        self.tab_ventes.setChecked(index == 1)
+        for w in (self.toolbar, self.strip):
+            w.setVisible(index == 0)
+        if index == 1:
+            self.sales_page.reload()
+        self.tab_bordereaux.setObjectName("primary" if index == 0 else "")
+        self.tab_ventes.setObjectName("primary" if index == 1 else "")
+        for b in (self.tab_bordereaux, self.tab_ventes):
+            b.style().unpolish(b)
+            b.style().polish(b)
+
     def _on_search(self, text):
-        """Recherche différée : on évite de reconstruire la liste à chaque frappe."""
+        """Recherche différée : on ne reconstruit pas la liste à chaque frappe."""
         self._pending_query = text
         if getattr(self, "_search_timer", None) is None:
             self._search_timer = QTimer(self)
@@ -174,7 +214,60 @@ class MainWindow(QMainWindow):
                 lambda: self.view.set_query(getattr(self, "_pending_query", "")))
         self._search_timer.start()
 
-    # ---------- sélection et fusion ----------
+    # ---------- données ----------
+    def refresh(self):
+        try:
+            db = db_load()
+            rows = sales.label_categories(db)
+        except Exception as exc:
+            self.status.showMessage("Lecture impossible : %s" % exc)
+            return
+        counts = {}
+        for row in rows:
+            counts[row["category"]] = counts.get(row["category"], 0) + 1
+        self.strip.update_counts(counts)
+        self.view.set_rows(rows)
+        self._fill_accounts(db)
+        comptes = len(db.get("accounts") or {})
+        self.status.showMessage("%d bordereaux · %d boîte(s) mail" % (len(rows), comptes))
+
+    def _fill_accounts(self, db):
+        """Filtre « boîte » : visible seulement à partir de deux boîtes."""
+        items = accounts.list_accounts(db)
+        current = self.account_box.currentData() or ""
+        self.account_box.blockSignals(True)
+        self.account_box.clear()
+        self.account_box.addItem("Toutes les boîtes", "")
+        for acc in items:
+            self.account_box.addItem(acc.get("label") or acc.get("user") or acc["id"], acc["id"])
+        self.account_box.setVisible(len(items) > 1)
+        index = self.account_box.findData(current)
+        self.account_box.setCurrentIndex(max(0, index))
+        self.account_box.blockSignals(False)
+        self.view.set_account(self.account_box.currentData() or "")
+
+    # ---------- actions ----------
+    def open_settings(self):
+        dialog = SettingsDialog(self)
+        dialog.exec()
+        self.refresh()
+
+    def sync(self):
+        if self._sync_worker and self._sync_worker.isRunning():
+            return
+        self.sync_btn.setEnabled(False)
+        self.sync_btn.setText("Synchronisation…")
+        self.status.showMessage("Lecture des boîtes mail…")
+        self._sync_worker = _SyncWorker()
+        self._sync_worker.done.connect(self._on_synced)
+        self._sync_worker.start()
+
+    def _on_synced(self, result):
+        self.sync_btn.setEnabled(True)
+        self.sync_btn.setText("Synchroniser les boîtes mail")
+        self.status.showMessage(result.get("message") or "Synchronisation terminée.")
+        self.refresh()
+
     def _update_merge(self, count):
         self.merge_btn.setText(f"Fusionner ({count})" if count else "Fusionner")
         self.merge_btn.setEnabled(bool(count))
@@ -209,23 +302,6 @@ class MainWindow(QMainWindow):
         ok, message = actions_import(paths)
         self.status.showMessage(message if ok else "Import impossible.")
         self.refresh()
-
-    # ---------- données ----------
-    def refresh(self):
-        """Relit la base et met à jour compteurs + liste (aucun HTTP)."""
-        try:
-            db = db_load()
-            rows = sales.label_categories(db)
-        except Exception as exc:  # ne jamais bloquer la fenêtre sur une erreur de données
-            self.status.showMessage("Lecture impossible : %s" % exc)
-            return
-        counts = {}
-        for row in rows:
-            counts[row["category"]] = counts.get(row["category"], 0) + 1
-        self.strip.update_counts(counts)
-        self.view.set_rows(rows)
-        accounts = len(db.get("accounts") or {})
-        self.status.showMessage("%d bordereaux · %d boîte(s) mail" % (len(rows), accounts))
 
 
 def run(argv=None):

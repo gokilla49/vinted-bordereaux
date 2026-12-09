@@ -1,0 +1,92 @@
+"""Synchronisation des boîtes mail, sans serveur HTTP.
+
+Reprend exactement la logique de `/api/sync` : lecture seule IMAP, un curseur `seen_uids` par
+compte, ingestion par boîte, puis un rafraîchissement unique du suivi des colis.
+Appelé depuis un fil de travail (QThread) pour ne pas figer la fenêtre.
+"""
+import email
+import imaplib
+from datetime import datetime
+from email import policy
+
+from vinted import accounts, tracking
+from vinted.mailbox import auth_problem, imap_connect, imap_hint, mailbox_arg
+from vinted.sales import ingest
+from vinted.storage import db_load, db_save
+
+
+def sync_all(days=None, with_tracking=True):
+    """Synchronise toutes les boîtes actives. Renvoie un résumé lisible + les compteurs."""
+    db = db_load()
+    accounts.ensure_default_account(db)
+    cibles = accounts.active_accounts(db)
+    if not cibles:
+        return {"ok": False, "message": "Aucune boîte mail : ajoute-en une dans les réglages.",
+                "accounts": {}, "labels": 0, "sales": 0, "completed": 0}
+
+    resultats, total_lab, total_sale, total_done = {}, 0, 0, 0
+    for acc in cibles:
+        aid = acc["id"]
+        try:
+            cfg = accounts.account_cfg(db, aid)
+        except KeyError:
+            continue
+        if not (cfg["user"] and cfg["password"]):
+            resultats[aid] = {"error": "Adresse ou mot de passe manquant."}
+            continue
+        span = days or cfg["days"]
+        seen = set(acc.get("seen_uids") or [])
+        n_lab = n_sale = n_done = 0
+        try:
+            with imap_connect(cfg) as M:
+                M.login(cfg["user"], cfg["password"])
+                typ, _ = M.select(mailbox_arg(cfg["folder"]), readonly=True)
+                if typ != "OK":
+                    resultats[aid] = {"error": f"Dossier « {cfg['folder']} » introuvable."}
+                    continue
+                since = datetime.fromordinal(datetime.now().toordinal() - int(span)).strftime("%d-%b-%Y")
+                crit = (f'(FROM "vinted" SINCE {since} (OR SUBJECT "Bordereau" '
+                        f'(OR SUBJECT "vendu" SUBJECT "transaction")))')
+                typ, data = M.uid("search", None, crit)
+                for uid in (data[0] if data else b"").split():
+                    u = uid.decode()
+                    if u in seen:
+                        continue
+                    typ, md = M.uid("fetch", uid, "(BODY.PEEK[])")
+                    if typ != "OK" or not md or not md[0]:
+                        continue
+                    msg = email.message_from_bytes(md[0][1], policy=policy.default)
+                    nl, ns, nc, _ = ingest(msg, db, aid)
+                    n_lab, n_sale, n_done = n_lab + nl, n_sale + ns, n_done + nc
+                    seen.add(u)
+            acc["seen_uids"] = sorted(seen)
+            acc["last_sync"] = datetime.now().isoformat(timespec="minutes")
+            acc["last_error"] = None
+            resultats[aid] = {"labels": n_lab, "sales": n_sale, "completed": n_done}
+            total_lab, total_sale, total_done = (total_lab + n_lab, total_sale + n_sale,
+                                                 total_done + n_done)
+        except (imaplib.IMAP4.error, OSError, UnicodeError) as e:
+            acc["last_error"] = imap_hint(e)
+            resultats[aid] = {"error": imap_hint(e), "auth": auth_problem(e)}
+        except Exception as e:  # une boîte ne doit jamais faire tomber les autres
+            acc["last_error"] = str(e)[:160]
+            resultats[aid] = {"error": str(e)[:160]}
+        db_save(db)
+
+    suivi = {"checked": 0, "shipped": 0}
+    if with_tracking:
+        try:
+            suivi = tracking.tracking_refresh(db, limit=20)
+        except Exception:
+            pass
+        db_save(db)
+
+    ko = [r["error"] for r in resultats.values() if r.get("error")]
+    ok_count = len(resultats) - len(ko)
+    message = f"{total_lab} bordereau(x), {total_sale} vente(s), {total_done} finalisation(s)"
+    if suivi.get("checked"):
+        message += f" · {suivi['checked']} suivi(s) vérifié(s)"
+    if ko:
+        message += f" · {ok_count}/{len(resultats)} boîte(s) lue(s) · échec : " + " ; ".join(ko)
+    return {"ok": ok_count > 0, "message": message, "accounts": resultats,
+            "labels": total_lab, "sales": total_sale, "completed": total_done, "tracking": suivi}

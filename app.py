@@ -57,7 +57,7 @@ from vinted.autotracking import (AUTO_TRACKING, auto_tracking_config_load, auto_
 from vinted.sales import (LAB_CATEGORIES, STATUS_CANCELLED, STATUS_CONFIRMED, STATUS_PENDING, ingest, label_categories,
                         label_dt, sale_label_links, sale_statuses)
 
-APP_VERSION = "2.6"
+APP_VERSION = "3.0"
 SERVER_PORT = 5173
 SERVER = None  # rempli par main() : sert au redémarrage depuis l'interface
 STARTED_AT = datetime.now()
@@ -694,8 +694,8 @@ def main(argv=None):
                         help="port d'écoute (défaut : 5173)")
     parser.add_argument("--no-gui", action="store_true",
                         help="serveur seul, sans fenêtre (tests, usage serveur)")
-    parser.add_argument("--ui", choices=("web", "native"), default=os.environ.get("VINTED_UI", "web"),
-                        help="interface : fenêtre web (défaut) ou interface native Qt")
+    parser.add_argument("--ui", choices=("web", "native"), default=os.environ.get("VINTED_UI", "native"),
+                        help="interface : native Qt (défaut) ou fenêtre web (ancienne interface)")
     args = parser.parse_args(argv)
     port = max(1, min(65535, args.port))
 

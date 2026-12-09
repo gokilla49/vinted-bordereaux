@@ -23,10 +23,18 @@
 | Empaquetage | `packaging/` | `BordereauxVentes.spec`, `installer.iss`, `build.ps1` |
 
 ## 3. Fonctionnement (l'essentiel)
-- Fenêtre = **pywebview + WebView2** (moteur Edge de Windows) : aucun navigateur visible.
-  Croix → **zone de notification** (le suivi continue) ; menu tray : Ouvrir / Vérifier / Quitter.
-- Serveur Flask sur `127.0.0.1:5173` ; au lancement, si le port répond, on **réutilise
-  l'instance active** au lieu d'en démarrer une seconde.
+- **Interface native PySide6 par défaut** (`python app.py` ou l'exe) : aucun serveur HTTP,
+  aucun navigateur possible. L'ancienne interface web reste disponible avec `--ui web`.
+  - `vinted/ui/main_window.py` : fenêtre, onglets Bordereaux / Ventes, synchronisation en QThread
+  - `vinted/ui/labels_view.py` : 6 catégories, groupes par article, recherche, tri, actions
+  - `vinted/ui/sales_page.py` : coûts éditables, KPI, graphique (QPainter), export CSV
+  - `vinted/ui/settings_dialog.py` : boîtes mail multiples, test IMAP, dossier de données
+  - `vinted/ui/tracking_dialog.py` : n° de suivi, transporteur, événements, vérification réseau
+  - `vinted/ui/sync.py` : synchronisation IMAP multi-boîtes, hors fil d'interface
+  - `vinted/ui/actions.py` : ouverture PDF, marquage envoyé, suppression, fusion, import .eml
+- Thème (`vinted/ui/theme.py`) : palette douce, suit le thème Windows (`VINTED_THEME=dark|light`).
+- `STATIC` = ressources embarquées (web uniquement) ; `BASE`/`DATA` = à côté de l'exécutable.
+  `VINTED_DATA=<dossier>` force le dossier de données (ex. partage NAS).
 - **Plusieurs boîtes mail** (`vinted/accounts.py`) : collection `accounts` dans la base,
   mot de passe par boîte dans `data/mail/<compte>/secret` (jamais dans la base). Chaque
   bordereau/vente porte son `account` ; le rapprochement vente↔bordereau se fait **dans une
@@ -57,7 +65,7 @@ python app.py --no-gui --port 5180
 powershell -NoProfile -File packaging\build.ps1
 ```
 - Programme : `dist\BordereauxVentes\BordereauxVentes.exe`
-- Installeur : `packaging\Output\BordereauxVentes-Setup-2.6.exe` (par utilisateur, sans admin)
+- Installeur : `packaging\Output\BordereauxVentes-Setup-3.0.exe` (par utilisateur, sans admin)
 
 ## 5. Pièges connus
 - Git exige `safe.directory` pour le partage ; GitHub refuse le jeton en `http.extraHeader`
@@ -68,7 +76,7 @@ powershell -NoProfile -File packaging\build.ps1
 - Le dossier de travail NAS peut être lent : les builds (dist/, build/) restent hors git.
 
 ## 6. État
-- v2.6 : application Windows + **base SQLite**. Migration automatique de `labels.json`
+- v3.0 : application Windows + **base SQLite**. Migration automatique de `labels.json`
   (sauvegarde `labels.json.avant-sqlite-<date>`, JSON conservé, **retour arrière** = supprimer
   `data/vinted.db`).
 - Fait : découpage `vinted/` (app.py 1686 → ~610 l.), fenêtre/tray/exe/installeur, docs compactes.

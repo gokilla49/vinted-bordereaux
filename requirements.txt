@@ -3,4 +3,5 @@ pypdf>=4.0
 pywebview>=5.0
 pystray>=0.19
 pillow>=10.0
+PySide6-Essentials>=6.6
 pyinstaller>=6.0
