@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 """Vinted bordereaux + ventes : lit les mails Vinted de ta boîte (IMAP, lecture seule) ou des .eml déposés.
 
 - mails « Bordereau d'envoi Vinted »  -> PDF + article, regroupement et fusion
@@ -56,7 +56,7 @@ from vinted.autotracking import (AUTO_TRACKING, auto_tracking_config_load, auto_
 from vinted.sales import (LAB_CATEGORIES, STATUS_CANCELLED, STATUS_CONFIRMED, STATUS_PENDING, ingest, label_categories,
                         label_dt, sale_label_links, sale_statuses)
 
-APP_VERSION = "2.3"
+APP_VERSION = "2.4"
 SERVER_PORT = 5173
 SERVER = None  # rempli par main() : sert au redémarrage depuis l'interface
 STARTED_AT = datetime.now()

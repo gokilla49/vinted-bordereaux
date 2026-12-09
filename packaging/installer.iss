@@ -1,4 +1,4 @@
-﻿; Installeur Windows de « Bordereaux & Ventes » (Inno Setup 7)
+; Installeur Windows de « Bordereaux & Ventes » (Inno Setup 7)
 ;
 ; Compilation (depuis la racine du projet, après PyInstaller) :
 ;   "C:\Users\<toi>\AppData\Local\Programs\Inno Setup 7\ISCC.exe" packaging\installer.iss
@@ -10,7 +10,7 @@
 ;   désinstallation : seuls les fichiers du programme sont remplacés.
 
 #define AppName "Bordereaux & Ventes"
-#define AppVersion "2.3"
+#define AppVersion "2.4"
 #define AppExe "BordereauxVentes.exe"
 #define AppId "{{8F3C2B41-6D7A-4E52-9C1D-7A5B2E4F9C10}"
 
