@@ -8,7 +8,8 @@ import os
 import sys
 import threading
 
-from PySide6.QtCore import QSize, Qt, QTimer
+from PySide6.QtCore import QSize, Qt, QTimer, QUrl
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QApplication, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit,
                                QMainWindow, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout,
                                QWidget)
@@ -16,6 +17,8 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QFrame, QHBoxLayout, QLa
 from vinted import sales
 from vinted.storage import db_load
 from vinted.ui import theme
+from vinted.ui.actions import import_eml as actions_import
+from vinted.ui.actions import merge_pdfs as actions_merge
 from vinted.ui.labels_view import LabelsView
 
 APP_TITLE = "Bordereaux & Ventes"
@@ -84,6 +87,8 @@ class MainWindow(QMainWindow):
         body_lay.setSpacing(12)
         # la vue existe avant la barre d'outils : ses signaux s'y connectent
         self.view = LabelsView()
+        self.view.on_changed = self.refresh
+        self.view.on_selection = self._update_merge
         body_lay.addWidget(self._toolbar())
         self.strip = CategoryStrip()
         body_lay.addWidget(self.strip)
@@ -142,6 +147,11 @@ class MainWindow(QMainWindow):
         self.sort.addItem("Montant", "montant")
         lay.addWidget(self.sort, 1)
         lay.addStretch(1)
+        self.merge_btn = QPushButton("Fusionner")
+        self.merge_btn.setEnabled(False)
+        self.merge_btn.setToolTip("Fusionner les bordereaux cochés en un seul PDF")
+        self.merge_btn.clicked.connect(self._merge_selected)
+        lay.addWidget(self.merge_btn)
         self.compact_btn = QPushButton("Vue compacte")
         self.compact_btn.setCheckable(True)
         lay.addWidget(self.compact_btn)
@@ -163,6 +173,42 @@ class MainWindow(QMainWindow):
             self._search_timer.timeout.connect(
                 lambda: self.view.set_query(getattr(self, "_pending_query", "")))
         self._search_timer.start()
+
+    # ---------- sélection et fusion ----------
+    def _update_merge(self, count):
+        self.merge_btn.setText(f"Fusionner ({count})" if count else "Fusionner")
+        self.merge_btn.setEnabled(bool(count))
+
+    def _merge_selected(self):
+        ids = self.view.selected_ids()
+        if not ids:
+            return
+        data, count = actions_merge(ids)
+        if not data:
+            self.status.showMessage("Aucun PDF à fusionner pour cette sélection.")
+            return
+        import tempfile
+        from pathlib import Path
+
+        out = Path(tempfile.gettempdir()) / "bordereaux-fusionnes.pdf"
+        out.write_bytes(data)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(out)))
+        self.status.showMessage(f"{count} bordereau(x) fusionné(s).")
+
+    # ---------- glisser-déposer de .eml ----------
+    def dragEnterEvent(self, event):
+        if event.mimeData().hasUrls():
+            event.acceptProposedAction()
+
+    def dropEvent(self, event):
+        paths = [u.toLocalFile() for u in event.mimeData().urls()
+                 if u.toLocalFile().lower().endswith(".eml")]
+        if not paths:
+            self.status.showMessage("Dépose des fichiers .eml uniquement.")
+            return
+        ok, message = actions_import(paths)
+        self.status.showMessage(message if ok else "Import impossible.")
+        self.refresh()
 
     # ---------- données ----------
     def refresh(self):

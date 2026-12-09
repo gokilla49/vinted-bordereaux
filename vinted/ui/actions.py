@@ -1,0 +1,140 @@
+"""Actions sur les bordereaux, appelées directement par l'interface native.
+
+Aucun HTTP : chaque fonction charge la base, la modifie, l'enregistre et renvoie
+(ok, message) ou la donnée à réafficher. Ce sont les équivalents directs des routes Flask.
+"""
+import email
+import io
+from datetime import datetime
+from email import policy
+
+from pypdf import PdfReader, PdfWriter
+
+from vinted import sales, tracking
+from vinted.storage import PDFS, db_load, db_save
+
+
+def mark_sent(label_id, when=None):
+    """Marque un bordereau comme envoyé à la main."""
+    db = db_load()
+    lab = db["labels"].get(label_id)
+    if not lab:
+        return False, "Bordereau introuvable."
+    moment = (when or "").strip() or datetime.now().isoformat(timespec="minutes")
+    try:
+        datetime.fromisoformat(moment)
+    except ValueError:
+        return False, "Date d'envoi invalide."
+    lab["manual_sent_at"] = moment
+    db_save(db)
+    return True, "Marqué comme envoyé."
+
+
+def unmark_sent(label_id):
+    db = db_load()
+    lab = db["labels"].get(label_id)
+    if not lab:
+        return False, "Bordereau introuvable."
+    lab.pop("manual_sent_at", None)
+    db_save(db)
+    return True, "Marquage d'envoi annulé."
+
+
+def set_tracking(label_id, number=None, carrier=None):
+    """Corrige le n° de suivi et/ou force le transporteur (efface l'état du colis)."""
+    db = db_load()
+    lab = db["labels"].get(label_id)
+    if not lab:
+        return False, "Bordereau introuvable."
+    changed = False
+    if number is not None:
+        num = tracking.norm_tracking(number)
+        if num != tracking.norm_tracking(lab.get("tracking")):
+            lab["tracking"] = num
+            for k in ("tracking_state", "tracking_at"):
+                lab.pop(k, None)
+            changed = True
+    if carrier is not None:
+        carrier = str(carrier or "").strip()
+        if carrier and carrier not in tracking.CARRIERS:
+            return False, "Transporteur inconnu."
+        if carrier != (lab.get("carrier") or ""):
+            lab["carrier"] = carrier
+            for k in ("tracking_state", "tracking_at"):
+                lab.pop(k, None)
+            changed = True
+    if changed:
+        db_save(db)
+    return True, "Suivi enregistré." if changed else "Rien à changer."
+
+
+def delete_label(label_id):
+    """Retire un bordereau de la liste (et son PDF)."""
+    db = db_load()
+    lab = db["labels"].pop(label_id, None)
+    if not lab:
+        return False, "Bordereau introuvable."
+    pdf = PDFS / (lab.get("pdf") or "")
+    try:
+        pdf.unlink(missing_ok=True)
+    except OSError:
+        pass
+    db_save(db)
+    return True, "Bordereau retiré."
+
+
+def check_tracking(label_id):
+    """Interroge le transporteur pour un bordereau (appel réseau, quelques secondes)."""
+    db = db_load()
+    lab = db["labels"].get(label_id)
+    if not lab:
+        return False, "Bordereau introuvable.", {}
+    result = tracking.tracking_check(lab)
+    db_save(db)
+    ok = result.get("state") not in (tracking.TRACKING_ERROR, tracking.TRACKING_UNKNOWN)
+    return ok, result.get("label") or "", result
+
+
+def merge_pdfs(label_ids):
+    """Fusionne les PDF des bordereaux donnés et renvoie les octets (None si rien à faire)."""
+    db = db_load()
+    writer = PdfWriter()
+    count = 0
+    for label_id in label_ids:
+        lab = db["labels"].get(label_id)
+        if not lab:
+            continue
+        path = PDFS / (lab.get("pdf") or "")
+        if not path.exists():
+            continue
+        for page in PdfReader(str(path)).pages:
+            writer.add_page(page)
+        count += 1
+    if not count:
+        return None, 0
+    buf = io.BytesIO()
+    writer.write(buf)
+    return buf.getvalue(), count
+
+
+def import_eml(paths, account=None):
+    """Importe des fichiers .eml déposés (alternative à la synchronisation IMAP)."""
+    from vinted.accounts import DEFAULT_ID
+    from vinted.storage import db_load as _load, db_save as _save
+
+    db = _load()
+    target = account or next(iter(db.get("accounts") or {}), DEFAULT_ID)
+    labels = sales_count = completed = skipped = 0
+    for path in paths:
+        try:
+            raw = open(path, "rb").read()
+        except OSError:
+            skipped += 1
+            continue
+        msg = email.message_from_bytes(raw, policy=policy.default)
+        nl, ns, nc, ok = sales.ingest(msg, db, target)
+        labels, sales_count, completed = labels + nl, sales_count + ns, completed + nc
+        skipped += 0 if ok else 1
+    _save(db)
+    return True, (f"{labels} bordereau(x), {sales_count} vente(s), "
+                  f"{completed} finalisation(s)" + (f", {skipped} ignoré(s)" if skipped else ""))
