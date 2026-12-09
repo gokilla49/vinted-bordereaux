@@ -21,6 +21,8 @@
   }[c]));
 
   let built = false;
+  let editing = null;   // id du compte en cours de modification (null = ajout)
+  let accounts = [];    // liste renvoyée par /api/accounts
 
   function build() {
     if (built) return;
@@ -33,11 +35,19 @@
     bg.innerHTML = `
       <div class="modal" role="dialog" aria-modal="true" aria-labelledby="set-title">
         <div class="mhead">
-          <h2 id="set-title">Ma boîte mail</h2>
+          <h2 id="set-title">Boîtes mail</h2>
           <button class="x" id="set-close" title="Fermer" aria-label="Fermer">✕</button>
         </div>
         <p class="meta">Connexion IMAP en lecture seule : tes mails ne sont pas marqués comme lus.
-          Les réglages sont enregistrés dans <code>data/settings.json</code> et restent sur cette machine.</p>
+          Tu peux ajouter plusieurs boîtes (Vinted A, Vinted B…) : les bordereaux arrivent tous
+          dans la même liste, chacun avec sa boîte d'origine.</p>
+
+        <div id="set-accounts"></div>
+        <p class="meta" id="set-accounts-empty" hidden>Aucune boîte enregistrée : ajoute la première ci-dessous.</p>
+
+        <h3 id="set-form-title">Ajouter une boîte</h3>
+
+        <label for="set-label">Nom de la boîte (facultatif)<input id="set-label" type="text" spellcheck="false" placeholder="Vinted A"></label>
 
         <label for="set-preset">Fournisseur</label>
         <select id="set-preset">
@@ -77,8 +87,9 @@
         <div class="mfoot">
           <button id="set-test">Tester la connexion</button>
           <span class="sp"></span>
-          <button id="set-forget" title="Effacer la configuration enregistrée">Oublier</button>
-          <button id="set-save" class="primary">Enregistrer</button>
+          <button id="set-forget" title="Supprimer toutes les boîtes enregistrées">Tout oublier</button>
+          <button id="set-cancel" hidden>Annuler</button>
+          <button id="set-save" class="primary">Ajouter cette boîte</button>
         </div>
 
         <div class="restart">
@@ -102,7 +113,102 @@
     $('#set-test').addEventListener('click', test);
     $('#set-save').addEventListener('click', save);
     $('#set-forget').addEventListener('click', forget);
+    $('#set-cancel').addEventListener('click', () => { resetForm(); setMsg(''); });
     $('#set-restart').addEventListener('click', restart);
+    $('#set-accounts').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-act]');
+      if (!btn) return;
+      const id = btn.getAttribute('data-id');
+      if (btn.getAttribute('data-act') === 'edit') editAccount(id);
+      else if (btn.getAttribute('data-act') === 'del') deleteAccount(id);
+    });
+  }
+
+  // ---------- liste des boîtes ----------
+  function stateText(a) {
+    if (a.last_error) return `erreur : ${a.last_error}`;
+    if (a.last_sync) return `synchronisée le ${a.last_sync.replace('T', ' ')}`;
+    if (!a.has_password) return 'mot de passe manquant';
+    return 'jamais synchronisée';
+  }
+
+  function renderAccounts() {
+    const box = $('#set-accounts');
+    const empty = $('#set-accounts-empty');
+    if (!box) return;
+    empty.hidden = accounts.length > 0;
+    box.innerHTML = accounts.map((a) => `
+      <div class="acct" style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line,#3333)">
+        <span style="flex:1">
+          <b>${esc(a.label)}</b>${a.active ? '' : ' <em>(désactivée)</em>'}
+          <br><span class="meta">${esc(a.user)} · ${esc(stateText(a))}</span>
+        </span>
+        <button type="button" data-act="edit" data-id="${esc(a.id)}">Modifier</button>
+        <button type="button" data-act="del" data-id="${esc(a.id)}" title="Retirer cette boîte">Supprimer</button>
+      </div>`).join('');
+  }
+
+  async function loadAccounts() {
+    try {
+      const d = await fetch('/api/accounts', { cache: 'no-store' }).then((r) => r.json());
+      accounts = d.accounts || [];
+    } catch (e) {
+      accounts = [];
+    }
+    renderAccounts();
+    return accounts;
+  }
+
+  function resetForm() {
+    editing = null;
+    accounts = accounts; // inchangé
+    $('#set-form-title').textContent = 'Ajouter une boîte';
+    $('#set-label').value = '';
+    $('#set-host').value = '';
+    $('#set-port').value = '993';
+    $('#set-user').value = '';
+    $('#set-pass').value = '';
+    $('#set-pass').placeholder = 'mot de passe';
+    $('#set-folder').value = 'INBOX';
+    $('#set-days').value = '90';
+    $('#set-preset').value = String(PRESETS.length - 1);
+    $('#set-passhint').hidden = true;
+    $('#set-save').textContent = 'Ajouter cette boîte';
+    $('#set-cancel').hidden = true;
+  }
+
+  function editAccount(id) {
+    const a = accounts.find((x) => x.id === id);
+    if (!a) return;
+    editing = id;
+    $('#set-form-title').textContent = `Modifier « ${a.label} »`;
+    $('#set-label').value = a.label || '';
+    $('#set-host').value = a.host || '';
+    $('#set-port').value = a.port || 993;
+    $('#set-user').value = a.user || '';
+    $('#set-folder').value = a.folder || 'INBOX';
+    $('#set-days').value = String(a.days || 90);
+    $('#set-pass').value = '';
+    $('#set-pass').placeholder = a.has_password ? '•••••••• (enregistré)' : 'mot de passe';
+    $('#set-passhint').hidden = !a.has_password;
+    $('#set-save').textContent = 'Enregistrer';
+    $('#set-cancel').hidden = false;
+    const idx = PRESETS.findIndex((p) => p[1] && p[1] === a.host);
+    $('#set-preset').value = String(idx >= 0 ? idx : PRESETS.length - 1);
+    setMsg('');
+    $('#set-label').focus();
+  }
+
+  async function deleteAccount(id) {
+    const a = accounts.find((x) => x.id === id);
+    if (!a) return;
+    if (!confirm(`Retirer la boîte « ${a.label} » ? Ses bordereaux déjà importés sont conservés.`)) return;
+    const r = await fetch(`/api/accounts/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    if (!r.ok) { setMsg('Suppression impossible.', 'err'); return; }
+    if (editing === id) resetForm();
+    await loadAccounts();
+    setMsg('Boîte retirée.', 'ok');
+    window.dispatchEvent(new CustomEvent('settings-saved', { detail: null }));
   }
 
   function setMsg(text, cls) {
@@ -113,6 +219,7 @@
 
   function formValues() {
     const v = {
+      label: $('#set-label').value.trim(),
       host: $('#set-host').value.trim(),
       port: $('#set-port').value.trim(),
       user: $('#set-user').value.trim(),
@@ -124,35 +231,21 @@
     return v;
   }
 
-  function fill(cfg) {
-    $('#set-host').value = cfg.host || '';
-    $('#set-port').value = cfg.port || 993;
-    $('#set-user').value = cfg.user || '';
-    $('#set-folder').value = cfg.folder || 'INBOX';
-    $('#set-days').value = String(cfg.days || 90);
-    $('#set-passhint').hidden = !cfg.has_password;
-    $('#set-pass').value = '';
-    $('#set-pass').placeholder = cfg.has_password ? '•••••••• (enregistré)' : 'mot de passe';
-    $('#set-forget').disabled = !cfg.has_password;
-    const idx = PRESETS.findIndex((p) => p[1] && p[1] === cfg.host);
-    $('#set-preset').value = String(idx >= 0 ? idx : PRESETS.length - 1);
-  }
-
   async function open() {
     build();
     const bg = $('#set-bg');
     bg.hidden = false;
     setMsg('');
     $('#set-restart').disabled = true;
+    resetForm();
     try {
-      const cfg = await fetch('/api/settings').then((r) => r.json());
-      fill(cfg);
+      await loadAccounts();
       const h = await fetch('/api/health').then((r) => r.json()).catch(() => null);
       $('#set-restart').disabled = !(h && h.can_restart);
     } catch (e) {
       setMsg('Impossible de lire les réglages.', 'err');
     }
-    ($('#set-user').value ? $('#set-pass') : $('#set-user')).focus();
+    ($('#set-user').value ? $('#set-pass') : $('#set-label')).focus();
   }
 
   function close() {
@@ -185,21 +278,20 @@
   async function save() {
     const b = $('#set-save');
     b.disabled = true;
-    setMsg('Enregistrement…');
+    setMsg(editing ? 'Enregistrement…' : 'Ajout de la boîte…');
     try {
-      const r = await fetch('/api/settings', {
-        method: 'POST',
+      const url = editing ? `/api/accounts/${encodeURIComponent(editing)}` : '/api/accounts';
+      const r = await fetch(url, {
+        method: editing ? 'PATCH' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(formValues()),
       });
-      const d = await r.json();
+      const d = await r.json().catch(() => ({}));
       if (!r.ok) { setMsg(d.error || 'Enregistrement impossible.', 'err'); return; }
-      fill(d);
-      setMsg(d.configured
-        ? 'Réglages enregistrés. La connexion est active tout de suite, sans redémarrer.'
-        : 'Réglages enregistrés, mais il manque un mot de passe.', d.configured ? 'ok' : 'err');
+      await loadAccounts();
+      resetForm();
+      setMsg('Boîte enregistrée. Elle sera synchronisée avec les autres.', 'ok');
       window.dispatchEvent(new CustomEvent('settings-saved', { detail: d }));
-      if (d.configured) setTimeout(close, 1100);
     } catch (e) {
       setMsg("Erreur réseau pendant l'enregistrement.", 'err');
     } finally {
@@ -208,10 +300,15 @@
   }
 
   async function forget() {
-    if (!confirm('Effacer la configuration enregistrée (adresse et mot de passe) ?')) return;
-    await fetch('/api/settings', { method: 'DELETE' });
-    await open();
-    setMsg('Configuration effacée.', 'ok');
+    if (!accounts.length) { setMsg('Aucune boîte enregistrée.', 'err'); return; }
+    if (!confirm('Supprimer toutes les boîtes mail enregistrées (adresses et mots de passe) ?\n'
+      + 'Les bordereaux et ventes déjà importés sont conservés.')) return;
+    for (const a of accounts.slice()) {
+      await fetch(`/api/accounts/${encodeURIComponent(a.id)}`, { method: 'DELETE' });
+    }
+    await loadAccounts();
+    resetForm();
+    setMsg('Toutes les boîtes ont été retirées.', 'ok');
     window.dispatchEvent(new CustomEvent('settings-saved', { detail: null }));
   }
 

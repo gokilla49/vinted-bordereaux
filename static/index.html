@@ -50,7 +50,8 @@
     <h1>Vinted</h1>
     <nav><a class="on" href="/">Bordereaux</a><a href="/ventes">Ventes &amp; bénéfices</a></nav>
     <button id="track" title="Interroge Colissimo, Chronopost et Vinted Go pour chaque n° de suivi">Vérifier les suivis</button>
-    <button id="sync" class="primary">Synchroniser ma boîte mail</button>
+    <select id="acctfilter" title="Afficher les bordereaux d'une seule boîte mail" hidden></select>
+    <button id="sync" class="primary">Synchroniser les boîtes mail</button>
     <button data-settings title="Connexion à ta boîte mail, dossier, redémarrage">Réglages</button>
     <label class="btn">Ajouter des .eml<input id="file" type="file" accept=".eml" multiple hidden></label>
   </div>
@@ -124,15 +125,25 @@ function deadlineChip(iso) {
   return '';
 }
 
+// nom de la boîte d'origine, affiché seulement s'il y a plusieurs boîtes
+function acctTag(l) {
+  if (!state.acctCount || state.acctCount < 2) return '';
+  const label = l.account_label || l.account || '';
+  return label ? ` · <span class="tag muted">${esc(label)}</span>` : '';
+}
+
 function render() {
   const list = $('#list');
-  const total = state.categories.reduce((n, c) => n + c.labels.length, 0);
+  const match = (l) => !state.filter || l.account === state.filter;
+  const cats = state.categories.map(c => ({ ...c, labels: c.labels.filter(match) }));
+  const total = cats.reduce((n, c) => n + c.labels.length, 0);
   if (!total) {
-    list.innerHTML = `<div class="empty">Aucun bordereau pour l'instant.<br>
-      ${state.imap ? 'Clique sur « Synchroniser ma boîte mail ».' : 'Clique sur « Réglages » pour connecter ta boîte mail.'}</div>`;
+    const only = state.filter ? ' dans cette boîte' : '';
+    list.innerHTML = `<div class="empty">Aucun bordereau${only} pour l'instant.<br>
+      ${state.imap ? 'Clique sur « Synchroniser les boîtes mail ».' : 'Clique sur « Réglages » pour ajouter une boîte mail.'}</div>`;
     updateSel(); return;
   }
-  list.innerHTML = state.categories.map(c => {
+  list.innerHTML = cats.map(c => {
     const groups = groupByArticle(c.labels);
     return `<section class="cat cat-${esc(c.key)}">
       <div class="cathead">
@@ -194,7 +205,7 @@ function groupHtml(g) {
     ${g.labels.map(l => `<div class="row">
       <input type="checkbox" data-id="${esc(l.id)}" ${selected.has(l.id) ? 'checked' : ''}>
       <div class="meta">
-        ${trackHtml(l)} · transaction ${esc(l.transaction)}<br>
+        ${trackHtml(l)} · transaction ${esc(l.transaction)}${acctTag(l)}<br>
         ${esc(l.weight || '')} · ${l.category === 'A_ENVOYER'
           ? `à envoyer avant le <b>${esc(l.deadline_raw || '—')}</b>`
           : `échéance d'envoi : <b>${esc(l.deadline_raw || '—')}</b>`}${chipForRow(l)}${sentHtml(l)}
@@ -222,14 +233,38 @@ async function load() {
   // chaque bordereau est servi une seule fois, dans sa catégorie
   const cats = d.categories || [];
   state = { categories: cats, now: d.now, imap: d.imap_configured,
-            carriers: d.carriers || [], tracking_states: d.tracking_states || {} };
+            carriers: d.carriers || [], tracking_states: d.tracking_states || {},
+            filter: state.filter || '' };
   labelById.clear();
   cats.forEach(c => c.labels.forEach(l => labelById.set(l.id, l)));
   const ids = new Set(labelById.keys());
   [...selected].forEach(i => { if (!ids.has(i)) selected.delete(i); });
+  fillAccountFilter();
   render();
   fillCarrierSelect();
   announceAutoChanges();
+}
+
+// filtre « boîte » : visible seulement quand plusieurs boîtes alimentent la liste
+function fillAccountFilter() {
+  const sel = $('#acctfilter');
+  const seen = new Map();
+  state.categories.forEach(c => c.labels.forEach(l => {
+    if (l.account) seen.set(l.account, l.account_label || l.account);
+  }));
+  state.acctCount = seen.size;
+  if (seen.size < 2) {
+    sel.hidden = true;
+    sel.innerHTML = '';
+    state.filter = '';
+    return;
+  }
+  sel.hidden = false;
+  const keep = [...seen.keys()].includes(state.filter) ? state.filter : '';
+  state.filter = keep;
+  sel.innerHTML = `<option value="">Toutes les boîtes (${seen.size})</option>`
+    + [...seen.entries()].map(([id, label]) => `<option value="${esc(id)}">${esc(label)}</option>`).join('');
+  sel.value = keep;
 }
 
 // le serveur vérifie les suivis tout seul : on annonce ce qui a bougé depuis le dernier chargement
@@ -388,17 +423,33 @@ const summary = d => {
 };
 
 $('#sync').onclick = async () => {
-  if (!state.imap) { say('Connecte d\'abord ta boîte mail dans les réglages.'); openSettings(); return; }
-  const b = $('#sync'); b.disabled = true; say('Lecture de la boîte mail…');
+  if (!state.imap) { say('Ajoute d\'abord une boîte mail dans les réglages.'); openSettings(); return; }
+  const b = $('#sync'); b.disabled = true; say('Lecture des boîtes mail…');
   try {
     const r = await fetch('/api/sync', { method: 'POST' }); const d = await r.json();
-    if (!r.ok) { say(d.error, true); if (d.needs_setup) openSettings(); } else say(summary(d));
+    if (!r.ok) { say(d.error, true); if (d.needs_setup) openSettings(); } else say(summary(d) + accountSummary(d));
   } catch { say('Erreur réseau.', true); }
   b.disabled = false; load();
 };
 
+// détail par boîte : « 2 ok, 1 en erreur » + le message de la boîte fautive
+function accountSummary(d) {
+  const res = d.accounts || {};
+  const ids = Object.keys(res);
+  if (ids.length < 2) return '';
+  const ko = ids.filter(id => res[id] && res[id].error);
+  let txt = ` · ${ids.length - ko.length}/${ids.length} boîtes lues`;
+  if (ko.length) txt += ` · ${ko.map(id => `échec : ${res[id].error}`).join(' ; ')}`;
+  return txt;
+}
+
+$('#acctfilter').onchange = e => {
+  state.filter = e.target.value || '';
+  render();
+};
+
 window.addEventListener('settings-saved', () => {
-  say('Boîte mail configurée. Clique sur « Synchroniser ma boîte mail ».');
+  say('Boîte enregistrée. Clique sur « Synchroniser les boîtes mail ».');
   load();
 });
 

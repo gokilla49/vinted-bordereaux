@@ -26,6 +26,11 @@
   Croix → **zone de notification** (le suivi continue) ; menu tray : Ouvrir / Vérifier / Quitter.
 - Serveur Flask sur `127.0.0.1:5173` ; au lancement, si le port répond, on **réutilise
   l'instance active** au lieu d'en démarrer une seconde.
+- **Plusieurs boîtes mail** (`vinted/accounts.py`) : collection `accounts` dans la base,
+  mot de passe par boîte dans `data/mail/<compte>/secret` (jamais dans la base). Chaque
+  bordereau/vente porte son `account` ; le rapprochement vente↔bordereau se fait **dans une
+  même boîte**. `/api/sync` lit toutes les boîtes actives, isole les erreurs par boîte, et
+  garde un `seen_uids` par compte. L'ancien `settings.json` devient le compte `default`.
 - `STATIC` = ressources embarquées (lues dans `_MEIPASS` une fois empaqueté) ;
   `BASE`/`DATA` = **à côté de l'exécutable** (ou du code en développement).
   `VINTED_DATA=<dossier>` force le dossier de données (ex. partage NAS).
@@ -49,7 +54,7 @@ python app.py --no-gui --port 5180
 powershell -NoProfile -File packaging\build.ps1
 ```
 - Programme : `dist\BordereauxVentes\BordereauxVentes.exe`
-- Installeur : `packaging\Output\BordereauxVentes-Setup-2.3.exe` (par utilisateur, sans admin)
+- Installeur : `packaging\Output\BordereauxVentes-Setup-2.5.exe` (par utilisateur, sans admin)
 
 ## 5. Pièges connus
 - Git exige `safe.directory` pour le partage ; GitHub refuse le jeton en `http.extraHeader`
@@ -60,7 +65,7 @@ powershell -NoProfile -File packaging\build.ps1
 - Le dossier de travail NAS peut être lent : les builds (dist/, build/) restent hors git.
 
 ## 6. État
-- v2.3 : application Windows + **base SQLite**. Migration automatique de `labels.json`
+- v2.5 : application Windows + **base SQLite**. Migration automatique de `labels.json`
   (sauvegarde `labels.json.avant-sqlite-<date>`, JSON conservé, **retour arrière** = supprimer
   `data/vinted.db`).
 - Fait : découpage `vinted/` (app.py 1686 → ~610 l.), fenêtre/tray/exe/installeur, docs compactes.

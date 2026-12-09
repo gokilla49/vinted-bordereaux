@@ -1,3 +1,3 @@
-﻿"""Paquet de l'application Bordereaux & Ventes."""
+"""Paquet de l'application Bordereaux & Ventes."""
 
-__version__ = "2.3"
+__version__ = "2.5"

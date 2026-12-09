@@ -12,7 +12,7 @@ Elle ne se connecte jamais à Vinted : uniquement à ta boîte mail, en lecture 
 
 ## Installer l'application (Windows 10 22H2 / 11)
 
-1. Double-clique sur **`BordereauxVentes-Setup-2.3.exe`**.
+1. Double-clique sur **`BordereauxVentes-Setup-2.5.exe`**.
 2. Suis l'assistant (aucun droit administrateur demandé, installation pour ton compte).
    Tu peux cocher « raccourci sur le Bureau » et « démarrer avec Windows ».
 3. Lance **Bordereaux & Ventes** depuis le raccourci : la fenêtre s'ouvre, comme n'importe
@@ -45,24 +45,29 @@ powershell -NoProfile -File packaging\build.ps1
 ```
 
 - `dist\BordereauxVentes\BordereauxVentes.exe` : le programme (mode « dossier », démarrage rapide).
-- `packaging\Output\BordereauxVentes-Setup-2.3.exe` : l'installeur à distribuer.
+- `packaging\Output\BordereauxVentes-Setup-2.5.exe` : l'installeur à distribuer.
 
 Prérequis sur la machine de compilation : `pip install -r requirements.txt` (inclut PyInstaller)
 et Inno Setup 7. WebView2 est fourni par Windows 10 22H2 et Windows 11 ; l'installeur prévient
 s'il manque.
 
-## Connecter la boîte mail
+## Connecter une ou plusieurs boîtes mail
 
 1. Clique sur **Réglages** dans l'en-tête.
 2. Choisis ton fournisseur (Infomaniak par défaut), saisis ton adresse complète et ton mot de passe.
    Pour Infomaniak, génère un **mot de passe d'application** dans le Manager (Service Mail).
    Guide : https://www.infomaniak.com/fr/support/faq/2427/synchroniser-ses-mails-sur-tous-ses-appareils
 3. Clique sur **Tester la connexion** : l'appli vérifie le serveur et te propose la liste de tes dossiers.
-4. Choisis le dossier (INBOX par défaut), puis **Enregistrer**.
-5. Clique sur **Synchroniser**.
+4. Choisis le dossier (INBOX par défaut), puis **Ajouter cette boîte**.
+5. Recommence pour chaque compte Vinted : **plusieurs boîtes coexistent** dans la même liste.
+   Un champ « Nom de la boîte » (Vinted A, Vinted B…) aide à les distinguer ; un filtre
+   apparaît sur la page Bordereaux dès qu'il y en a plusieurs.
+6. Clique sur **Synchroniser les boîtes mail** : toutes les boîtes actives sont lues, les
+   bordereaux arrivent ensemble. Une boîte en erreur (mot de passe expiré) n'empêche pas les autres.
 
-Les réglages sont stockés dans `data/settings.json` (adresse, mot de passe, serveur, dossier).
-Ils prennent le pas sur le fichier `.env`, qui reste facultatif.
+Chaque mot de passe est stocké séparément dans `data/mail/<compte>/secret` (jamais dans la base
+de données, jamais envoyé au navigateur). Les réglages historiques de `data/settings.json`
+deviennent automatiquement la première boîte.
 
 Pour Gmail, il faut activer l'IMAP et utiliser un **mot de passe d'application** (validation en deux étapes).
 Microsoft (Outlook/Hotmail) bloque souvent les mots de passe simples : la connexion peut échouer.

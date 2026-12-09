@@ -9,7 +9,7 @@ Deux notions distinctes :
 import json
 from datetime import datetime, timedelta
 
-from vinted.accounts import DEFAULT_ID
+from vinted.accounts import DEFAULT_ID, label_for
 from vinted.parsing import (USER_FIELDS, parse_completed, parse_label, parse_sales)
 from vinted.storage import CONFIRM_DELAY_DAYS, PDFS
 from vinted.tracking import CARRIERS, TRACKING_STATE_LABELS, label_carrier, tracking_shipped, tracking_url
@@ -179,6 +179,8 @@ def label_categories(db, now=None):
         track = lab.get("tracking_state") or {}
         row = dict(lab)
         row.update({
+            "account": lab.get("account") or DEFAULT_ID,
+            "account_label": label_for(db, lab.get("account") or DEFAULT_ID),
             "category": cat,
             "category_label": LAB_TITLES[cat],
             "category_index": rank[cat],
