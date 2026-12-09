@@ -694,8 +694,15 @@ def main(argv=None):
                         help="port d'écoute (défaut : 5173)")
     parser.add_argument("--no-gui", action="store_true",
                         help="serveur seul, sans fenêtre (tests, usage serveur)")
+    parser.add_argument("--ui", choices=("web", "native"), default=os.environ.get("VINTED_UI", "web"),
+                        help="interface : fenêtre web (défaut) ou interface native Qt")
     args = parser.parse_args(argv)
     port = max(1, min(65535, args.port))
+
+    if args.ui == "native":
+        # Interface native : aucun serveur HTTP, la fenêtre lit la base directement.
+        from vinted.ui.main_window import run as run_native
+        return run_native()
 
     if args.no_gui or os.environ.get("VINTED_NO_GUI") == "1":
         server = make_app_server(port)

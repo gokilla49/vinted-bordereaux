@@ -17,7 +17,8 @@
 | Ventes, statuts, catégories | `vinted/sales.py` | `LAB_*`, `STATUS_*`, `label_categories`, `sale_statuses` |
 | Transporteurs, suivi de colis | `vinted/tracking.py` | `CARRIERS`, laposte/Vinted Go, `tracking_refresh` |
 | Vérification automatique en fond | `vinted/autotracking.py` | cycle horaire, état exposé par `/api/health` |
-| Fenêtre Windows, icône, instance unique | `vinted/desktop.py` | `pywebview` (WebView2) + `pystray` |
+| Fenêtre Windows (web) | `vinted/desktop.py` | `pywebview` (WebView2) + `pystray` |
+| Fenêtre Windows **native** (en cours) | `vinted/ui/` | `theme.py`, `main_window.py`, `labels_view.py` (PySide6) ; lancée par `python app.py --ui native` |
 | Front | `static/index.html`, `ventes.html`, `settings.js`, `style.css` | 6 catégories, recherche, tri, vue compacte, modale Suivi, réglages |
 | Empaquetage | `packaging/` | `BordereauxVentes.spec`, `installer.iss`, `build.ps1` |
 
