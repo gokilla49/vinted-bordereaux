@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 from vinted.accounts import DEFAULT_ID, label_for
 from vinted.parsing import (USER_FIELDS, parse_completed, parse_label, parse_sales)
 from vinted.storage import CONFIRM_DELAY_DAYS, PDFS
-from vinted.tracking import CARRIERS, TRACKING_STATE_LABELS, label_carrier, tracking_shipped, tracking_url
+from vinted.tracking import (CARRIERS, TRACKING_DELIVERED, TRACKING_STATE_LABELS, label_carrier, tracking_shipped, tracking_url)
 
 
 # ---------- mails « bordereau » ----------
@@ -101,16 +101,23 @@ STATUS_PENDING = "attente"
 STATUS_CANCELLED = "annulee"
 
 
-# ---------- catégorie des bordereaux : à envoyer / envoyés / terminés ----------
+# ---------- catégorie des bordereaux ----------
+LAB_URGENT = "A_ENVOYER_URGENT"
 LAB_TO_SEND = "A_ENVOYER"
-LAB_SENT = "ENVOYE"
+LAB_TRANSIT = "EN_TRANSIT"
+LAB_DELIVERED = "LIVRE"
 LAB_FINISHED = "TERMINE"
 LAB_CANCELLED = "ANNULE"
 
+# Délai à partir duquel un colis à envoyer devient « urgent » (heures).
+URGENT_HOURS = 48
+
 # ordre d'affichage : le travail à faire d'abord, puis les commandes terminées
 LAB_CATEGORIES = (
+    (LAB_URGENT, "À envoyer — urgent", f"Échéance dans moins de {URGENT_HOURS} h : à déposer en priorité."),
     (LAB_TO_SEND, "À envoyer", "Pas encore d'envoi confirmé : dépose le colis, ou marque-le envoyé à la main."),
-    (LAB_SENT, "Envoyés — commande en cours", "Colis parti (suivi du transporteur ou marquage manuel), transaction pas encore finalisée : Vinted attend la réception par l'acheteur."),
+    (LAB_TRANSIT, "En transit", "Colis parti (transporteur ou marquage manuel), pas encore livré."),
+    (LAB_DELIVERED, "Livré — à finaliser", "Colis livré : la transaction n'est pas encore finalisée par l'acheteur."),
     (LAB_FINISHED, "Commandes terminées", "La transaction est finalisée : colis reçu et accepté par l'acheteur."),
     (LAB_CANCELLED, "Commandes annulées", f"Pas de finalisation dans le délai ({CONFIRM_DELAY_DAYS} j) : la vente est considérée annulée."),
 )
@@ -155,10 +162,14 @@ def label_categories(db, now=None):
             done = db["completed"].get(st.get("txn"))
         if done:
             cat, since, source = LAB_FINISHED, (done.get("date") or done.get("mail_date")), "finalisation"
-        elif lab.get("manual_sent_at"):
-            cat, since, source = LAB_SENT, lab["manual_sent_at"], "manuel"
-        elif tracking_shipped(track):
-            cat, since, source = LAB_SENT, (track.get("date") or lab.get("tracking_at")), "suivi"
+        elif lab.get("manual_sent_at") or tracking_shipped(track):
+            # colis parti : livré (en attente de finalisation) ou encore en transit
+            if lab.get("manual_sent_at"):
+                since, source = lab["manual_sent_at"], "manuel"
+            else:
+                since, source = (track.get("date") or lab.get("tracking_at")), "suivi"
+            delivered = (track.get("state") == TRACKING_DELIVERED) or bool(track.get("final"))
+            cat = LAB_DELIVERED if delivered else LAB_TRANSIT
         elif st.get("status") == STATUS_CANCELLED:
             cat, since, source = LAB_CANCELLED, None, None
         else:
@@ -166,11 +177,13 @@ def label_categories(db, now=None):
                 limit = datetime.fromisoformat(lab["deadline"]) if lab.get("deadline") else None
             except ValueError:
                 limit = None
-            if limit is None or limit > now:
-                cat, since, source = LAB_TO_SEND, None, None
-            else:
+            if limit is not None and limit <= now:
                 # ISO 8601 : un datetime serait sérialisé en HTTP-date (« Mon, 02 Mar… ») par Flask
-                cat, since, source = LAB_SENT, limit.isoformat(timespec="minutes"), "delai"
+                cat, since, source = LAB_TRANSIT, limit.isoformat(timespec="minutes"), "delai"
+            elif limit is not None and (limit - now).total_seconds() <= URGENT_HOURS * 3600:
+                cat, since, source = LAB_URGENT, None, None
+            else:
+                cat, since, source = LAB_TO_SEND, None, None
         rows.append((cat, lab, since, source))
     rank = {key: n for n, (key, _, _) in enumerate(LAB_CATEGORIES)}
     out = []
@@ -186,7 +199,7 @@ def label_categories(db, now=None):
             "category_index": rank[cat],
             "since": since,
             "sent_source": source,
-            "sent_at": since if cat == LAB_SENT else None,
+            "sent_at": since if cat in (LAB_TRANSIT, LAB_DELIVERED) else None,
             "manual_sent_at": lab.get("manual_sent_at"),
             "carrier": carrier,
             "carrier_label": CARRIERS[carrier]["label"],

@@ -60,6 +60,19 @@
 <main>
   <div id="drop">Dépose ici des fichiers .eml de Vinted</div>
   <p id="msg"></p>
+  <div class="toolbar">
+    <input id="q" type="search" placeholder="Rechercher : article, n° de transaction, n° de suivi…" autocomplete="off">
+    <select id="sort" title="Ordre d'affichage">
+      <option value="urgence">Urgence (échéance)</option>
+      <option value="recent">Plus récent</option>
+      <option value="ancien">Plus ancien</option>
+      <option value="article">Article A → Z</option>
+      <option value="transporteur">Transporteur</option>
+      <option value="montant">Montant</option>
+    </select>
+    <span class="sep"></span>
+    <label class="inline"><input type="checkbox" id="compact"> Vue compacte</label>
+  </div>
   <div id="list"></div>
 </main>
 
@@ -132,10 +145,31 @@ function acctTag(l) {
   return label ? ` · <span class="tag muted">${esc(label)}</span>` : '';
 }
 
+const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+// tri demandé dans la barre d'outils (mémorisé)
+function sortLabels(arr) {
+  const keys = {
+    urgence: (l) => l.deadline || '9999',
+    recent: (l) => String(-Date.parse(l.mail_date || 0) || 0),
+    ancien: (l) => String(Date.parse(l.mail_date || 0) || 0),
+    article: (l) => norm(l.article),
+    transporteur: (l) => norm(l.carrier_label),
+    montant: (l) => String(-(Number(l.amount) || 0)).padStart(12, '0'),
+  };
+  const k = keys[state.sort] || keys.urgence;
+  return arr.slice().sort((a, b) => {
+    const x = k(a), y = k(b);
+    return x < y ? -1 : x > y ? 1 : 0;
+  });
+}
+
 function render() {
   const list = $('#list');
-  const match = (l) => !state.filter || l.account === state.filter;
-  const cats = state.categories.map(c => ({ ...c, labels: c.labels.filter(match) }));
+  const q = norm(state.q);
+  const match = (l) => (!state.filter || l.account === state.filter)
+    && (!q || norm([l.article, l.transaction, l.tracking, l.carrier_label, l.account_label, l.weight].join(' ')).includes(q));
+  const cats = state.categories.map(c => ({ ...c, labels: sortLabels(c.labels.filter(match)) }));
   const total = cats.reduce((n, c) => n + c.labels.length, 0);
   if (!total) {
     const only = state.filter ? ' dans cette boîte' : '';
@@ -446,6 +480,29 @@ function accountSummary(d) {
 $('#acctfilter').onchange = e => {
   state.filter = e.target.value || '';
   render();
+};
+
+// recherche, tri et densité : mémorisés entre deux ouvertures
+$('#sort').value = localStorage.getItem('vinted.sort') || 'urgence';
+$('#compact').checked = localStorage.getItem('vinted.compact') === '1';
+document.body.classList.toggle('compact', $('#compact').checked);
+state.sort = $('#sort').value;
+state.q = '';
+
+$('#sort').onchange = e => {
+  state.sort = e.target.value;
+  localStorage.setItem('vinted.sort', state.sort);
+  render();
+};
+$('#compact').onchange = e => {
+  document.body.classList.toggle('compact', e.target.checked);
+  localStorage.setItem('vinted.compact', e.target.checked ? '1' : '0');
+};
+let typing = null;
+$('#q').oninput = e => {
+  clearTimeout(typing);
+  const v = e.target.value;
+  typing = setTimeout(() => { state.q = v; render(); }, 120);
 };
 
 window.addEventListener('settings-saved', () => {

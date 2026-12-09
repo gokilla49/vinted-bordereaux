@@ -18,7 +18,7 @@
 | Transporteurs, suivi de colis | `vinted/tracking.py` | `CARRIERS`, laposte/Vinted Go, `tracking_refresh` |
 | Vérification automatique en fond | `vinted/autotracking.py` | cycle horaire, état exposé par `/api/health` |
 | Fenêtre Windows, icône, instance unique | `vinted/desktop.py` | `pywebview` (WebView2) + `pystray` |
-| Front | `static/index.html`, `ventes.html`, `settings.js`, `style.css` | 4 catégories, modale Suivi, réglages |
+| Front | `static/index.html`, `ventes.html`, `settings.js`, `style.css` | 6 catégories, recherche, tri, vue compacte, modale Suivi, réglages |
 | Empaquetage | `packaging/` | `BordereauxVentes.spec`, `installer.iss`, `build.ps1` |
 
 ## 3. Fonctionnement (l'essentiel)
@@ -34,9 +34,11 @@
 - `STATIC` = ressources embarquées (lues dans `_MEIPASS` une fois empaqueté) ;
   `BASE`/`DATA` = **à côté de l'exécutable** (ou du code en développement).
   `VINTED_DATA=<dossier>` force le dossier de données (ex. partage NAS).
+- **Catégories** (6, dans cet ordre) : `A_ENVOYER_URGENT` (échéance < 48 h), `A_ENVOYER`,
+  `EN_TRANSIT`, `LIVRE` (livré, en attente de finalisation), `TERMINE`, `ANNULE`.
+  La preuve d'envoi reste : marquage manuel > suivi transporteur > échéance dépassée.
 - Statut d'une vente = mail « La transaction est finalisée » ; sans confirmation après
-  `CONFIRM_DELAY_DAYS` (14 j) → annulée. Catégorie d'un bordereau = statut × preuve d'envoi
-  (marquage manuel, suivi transporteur, échéance).
+  `CONFIRM_DELAY_DAYS` (14 j) → annulée.
 - Suivi : `laposte.fr` (Colissimo, Chronopost), `carrier.vintedgo.com` ; Mondial Relay n'expose
   rien de public → lien + « Marquer envoyé ».
 - **Base SQLite** `data/vinted.db` (table `records` : collection + clé + JSON, et `meta`).
@@ -54,7 +56,7 @@ python app.py --no-gui --port 5180
 powershell -NoProfile -File packaging\build.ps1
 ```
 - Programme : `dist\BordereauxVentes\BordereauxVentes.exe`
-- Installeur : `packaging\Output\BordereauxVentes-Setup-2.5.exe` (par utilisateur, sans admin)
+- Installeur : `packaging\Output\BordereauxVentes-Setup-2.6.exe` (par utilisateur, sans admin)
 
 ## 5. Pièges connus
 - Git exige `safe.directory` pour le partage ; GitHub refuse le jeton en `http.extraHeader`
@@ -65,7 +67,7 @@ powershell -NoProfile -File packaging\build.ps1
 - Le dossier de travail NAS peut être lent : les builds (dist/, build/) restent hors git.
 
 ## 6. État
-- v2.5 : application Windows + **base SQLite**. Migration automatique de `labels.json`
+- v2.6 : application Windows + **base SQLite**. Migration automatique de `labels.json`
   (sauvegarde `labels.json.avant-sqlite-<date>`, JSON conservé, **retour arrière** = supprimer
   `data/vinted.db`).
 - Fait : découpage `vinted/` (app.py 1686 → ~610 l.), fenêtre/tray/exe/installeur, docs compactes.
