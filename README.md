@@ -12,7 +12,7 @@ Elle ne se connecte jamais à Vinted : uniquement à ta boîte mail, en lecture 
 
 ## Installer l'application (Windows 10 22H2 / 11)
 
-1. Double-clique sur **`BordereauxVentes-Setup-2.4.exe`**.
+1. Double-clique sur **`BordereauxVentes-Setup-2.3.exe`**.
 2. Suis l'assistant (aucun droit administrateur demandé, installation pour ton compte).
    Tu peux cocher « raccourci sur le Bureau » et « démarrer avec Windows ».
 3. Lance **Bordereaux & Ventes** depuis le raccourci : la fenêtre s'ouvre, comme n'importe
@@ -45,7 +45,7 @@ powershell -NoProfile -File packaging\build.ps1
 ```
 
 - `dist\BordereauxVentes\BordereauxVentes.exe` : le programme (mode « dossier », démarrage rapide).
-- `packaging\Output\BordereauxVentes-Setup-2.4.exe` : l'installeur à distribuer.
+- `packaging\Output\BordereauxVentes-Setup-2.3.exe` : l'installeur à distribuer.
 
 Prérequis sur la machine de compilation : `pip install -r requirements.txt` (inclut PyInstaller)
 et Inno Setup 7. WebView2 est fourni par Windows 10 22H2 et Windows 11 ; l'installeur prévient

@@ -48,15 +48,8 @@ python app.py --no-gui --port 5180
 # reconstruire exe + installeur
 powershell -NoProfile -File packaging\build.ps1
 ```
-- Programme **lançable** : `dist\BordereauxVentes\BordereauxVentes.exe` (avec son dossier `_internal`).
-- `build\` n'est **pas** une application : fichiers intermédiaires de PyInstaller, aucun exe utile.
-- Installeur : `packaging\Output\BordereauxVentes-Setup-2.4.exe` (par utilisateur, sans admin).
-
-## 4 bis. Où vit la configuration d'une installation
-Ordre de priorité pour le dossier de données : variable d'environnement `VINTED_DATA`,
-puis ligne `VINTED_DATA=...` dans le fichier **`.env` à côté de l'exécutable** (sans BOM),
-puis `data/` à côté de l'exécutable. Utile pour qu'une installation utilise le NAS sans
-toucher aux variables système de Windows.
+- Programme : `dist\BordereauxVentes\BordereauxVentes.exe`
+- Installeur : `packaging\Output\BordereauxVentes-Setup-2.3.exe` (par utilisateur, sans admin)
 
 ## 5. Pièges connus
 - Git exige `safe.directory` pour le partage ; GitHub refuse le jeton en `http.extraHeader`
@@ -67,7 +60,7 @@ toucher aux variables système de Windows.
 - Le dossier de travail NAS peut être lent : les builds (dist/, build/) restent hors git.
 
 ## 6. État
-- v2.4 : application Windows + **base SQLite**. Migration automatique de `labels.json`
+- v2.3 : application Windows + **base SQLite**. Migration automatique de `labels.json`
   (sauvegarde `labels.json.avant-sqlite-<date>`, JSON conservé, **retour arrière** = supprimer
   `data/vinted.db`).
 - Fait : découpage `vinted/` (app.py 1686 → ~610 l.), fenêtre/tray/exe/installeur, docs compactes.

@@ -32,10 +32,22 @@ _FROZEN = bool(getattr(sys, "frozen", False))
 ASSETS = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
 STATIC = ASSETS / "static"
 BASE = Path(sys.executable).parent if _FROZEN else Path(__file__).resolve().parent.parent
+# VINTED_DATA permet de partager une même base entre plusieurs installations, par exemple
+# pour une version installée qui doit utiliser les données du partage réseau :
+#   setx VINTED_DATA "\\TRUENAS\projet-documents\vinted-bordereaux\data"
+DATA = Path(os.environ["VINTED_DATA"]).expanduser() if os.environ.get("VINTED_DATA") else BASE / "data"
+PDFS = DATA / "pdfs"
+DB_FILE = DATA / "vinted.db"
+LEGACY_JSON = DATA / "labels.json"   # ancienne base, uniquement lue pour la migration
+SETTINGS_FILE = DATA / "settings.json"
+LOG_FILE = DATA / "app.log"
+PDFS.mkdir(parents=True, exist_ok=True)
+
+COLLECTIONS = ("labels", "sales", "completed")
 
 
 def load_env():
-    """Charge un fichier .env simple (CLE=valeur) s'il existe, à côté du programme."""
+    """Charge un fichier .env simple (CLE=valeur) s'il existe."""
     env = BASE / ".env"
     if env.exists():
         for line in env.read_text(encoding="utf-8").splitlines():
@@ -46,19 +58,6 @@ def load_env():
 
 
 load_env()
-
-# VINTED_DATA permet de partager une même base entre plusieurs installations, par exemple
-# pour une version installée qui doit utiliser les données du partage réseau. Trois façons,
-# par ordre de priorité : variable d'environnement, ligne VINTED_DATA= dans le .env, défaut.
-DATA = Path(os.environ["VINTED_DATA"]).expanduser() if os.environ.get("VINTED_DATA") else BASE / "data"
-PDFS = DATA / "pdfs"
-DB_FILE = DATA / "vinted.db"
-LEGACY_JSON = DATA / "labels.json"   # ancienne base, uniquement lue pour la migration
-SETTINGS_FILE = DATA / "settings.json"
-LOG_FILE = DATA / "app.log"
-PDFS.mkdir(parents=True, exist_ok=True)
-
-COLLECTIONS = ("labels", "sales", "completed")
 
 
 def env_int(name, default):
