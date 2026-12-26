@@ -27,17 +27,21 @@ de commit en local sans push, et ne pas attendre la fin d'une série de modifica
 ## Tests à passer avant commit
 
 - `python -m py_compile app.py vinted/*.py` (obligatoire après toute édition Python).
-- `node --check` sur le JS inline si `static/*.html` ou `static/*.js` a été modifié
-  (Node est absent du PATH de l'agent : utiliser le Node fourni par le harnais si besoin).
-- Réponse réelle de l'appli (test client Flask, `/api/health`, lancement de la fenêtre avec
-  `VINTED_SMOKE_SECONDS=8`) quand la modification touche le backend ou l'interface.
+- L'application est **100 % native** (v3.1) : plus de serveur Flask ni de JS à vérifier.
+- Tests réels avec des scripts **jetables hors dépôt** (jamais committer) : lancer avec
+  `QT_QPA_PLATFORM=offscreen` et `VINTED_DATA` dans un dossier temporaire (jamais le vrai
+  `data/`), ou smoke natif : `VINTED_SMOKE_SECONDS=8` + `VINTED_NO_TRAY=1`, code de sortie 0.
+- Toute modification du backend ou de l'interface : relancer les tests concernés et le smoke natif.
 - Après un changement d'empaquetage : `powershell -NoProfile -File packaging\build.ps1`
-  puis lancement de l'exe construit.
+  (utilise `.venv\Scripts\python.exe` s'il existe ; Inno Setup 7 requis) puis lancement de
+  l'exe construit `dist\BordereauxVentes\BordereauxVentes.exe`.
 
-## Empaquetage (Phase 2)
+## Empaquetage
 
-- `packaging/BordereauxVentes.spec` : PyInstaller en mode « onefolder ».
-- `packaging/installer.iss` : Inno Setup 7, installation **par utilisateur** (sans admin).
+- `packaging/BordereauxVentes.spec` : PyInstaller en mode « onefolder » (PySide6 + pypdf ;
+  plus de webview, pystray ni PIL).
+- `packaging/installer.iss` : Inno Setup 7, installation **par utilisateur** (sans admin),
+  version 3.1.
 - `packaging/build.ps1` : enchaîne PyInstaller → nettoyage de `dist\...\data` → Inno Setup.
 - Sorties (`dist/`, `build/`, `packaging/Output/`) : **non versionnées**.
 - `data/` ne doit **jamais** entrer dans le paquet ni dans l'installeur : il est exclu des deux.
@@ -59,8 +63,12 @@ de commit en local sans push, et ne pas attendre la fin d'une série de modifica
   `git config --global --add safe.directory '%(prefix)///TRUENAS/projet-documents/vinted-bordereaux'`.
 - Passer le jeton en `http.extraHeader="AUTHORIZATION: bearer ..."` est **refusé** par GitHub :
   seul le credential helper « basique » ci-dessus fonctionne.
-- `gh.exe` vit dans `C:\Program Files\GitHub CLI\` ; l'utiliser par son chemin complet si le
-  PATH du shell n'a pas été relu.
+- `gh.exe` vit dans `C:\Program Files\GitHub CLI\` ; `git.exe` dans `C:\Program Files\Git\cmd\` :
+  les utiliser par leur chemin complet si le PATH d'un shell neuf ne les connaît pas encore.
+- Dépendances Python : `.venv\Scripts\python.exe` dans le dépôt (ignoré par git) ; le Python
+  système peut ne rien avoir d'installé.
+- Instance unique : `QLockFile` sur `data/app.lock` (sous Windows, `QLocalServer` accepte
+  plusieurs serveurs du même nom) ; `VINTED_DATA` différent = instance différente.
 
 ## Documentation
 

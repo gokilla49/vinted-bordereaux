@@ -4,6 +4,9 @@ Objectif : l'application native (`python app.py`) couvre 100 % des fonctions de 
 interface web, avec le comportement Windows attendu (zone de notification, instance unique,
 suivi automatique), puis supprimer Flask, pywebview et les fichiers `static/*.html|js|css`.
 
+**Statut : phases 0 à 6 terminées (v3.1, application 100 % native).** Reste la phase 7
+(optionnelle : confort et performances).
+
 Décisions actées :
 - l'ancienne interface web (`--ui web`) reste disponible jusqu'à la phase 6, puis est supprimée ;
 - les scripts de test restent **jetables, hors dépôt** (règle `AGENTS.md` inchangée) ;
@@ -65,12 +68,16 @@ Règle : une phase terminée = tests réels + `CONTEXT.md` à jour + commit + pu
       (fenêtre + tray + AppUserModelID)
 
 ## Phase 6 — Décommissionner le web
-- [ ] `app.py` : routes Flask supprimées, point d'entrée CLI mince
-- [ ] Suppression `vinted/desktop.py`, `static/index.html`, `ventes.html`, `settings.js`,
-      `style.css`, `static/vendor/`
-- [ ] `requirements.txt` : retirer flask, pywebview, pystray, pillow (si inutile)
-- [ ] `packaging/*` + `Lancer Vinted.bat` + version ; README / CONTEXT / AGENTS à jour
-- [ ] Recette finale : build, installation propre, lancement de l'exe, mise à jour sans perte
+- [x] `app.py` : routes Flask supprimées, point d'entrée CLI mince (`--version`), version 3.1
+- [x] Suppression `vinted/desktop.py`, `static/index.html`, `ventes.html`, `settings.js`,
+      `style.css`, `static/vendor/` (restent `static/icon.ico` et `icon.png`)
+- [x] `requirements.txt` : pypdf, PySide6-Essentials, pyinstaller (flask, pywebview, pystray,
+      pillow retirés)
+- [x] `packaging/*` (spec sans webview/pystray/PIL, installeur 3.1 sans WebView2, build.ps1
+      auto `.venv`) + `Lancer Vinted.bat` + README / CONTEXT / AGENTS à jour
+- [x] Recette finale : build `build.ps1` OK (setup 3.1, 53,7 Mo), exe `dist\` lancé (smoke
+      exit 0, journal `data/app.log`), installation silencieuse + exe installé + désinstallation
+      testés (données utilisateur conservées, `data/` absent du paquet)
 
 ## Phase 7 (optionnel) — Confort
 - [ ] Liste des bordereaux : `QListView` + délégué (ou reconstruction partielle) si >300 lignes

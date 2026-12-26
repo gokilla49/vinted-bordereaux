@@ -2,102 +2,105 @@
 
 ## 1. Règles
 - **Commit + push après chaque modification testée** (procédure exacte : `AGENTS.md`).
-- Ne **jamais** lire ni committer `data/` (mot de passe IMAP en clair, PDF clients) : ignoré par git.
-- `app.py` : modifications **ciblées**, jamais de réécriture complète.
-- Après édition : `python -m py_compile app.py vinted\*.py`, puis test réel (voir `AGENTS.md`).
+- Ne **jamais** lire ni committer `data/` (mots de passe IMAP en clair, PDF clients) : ignoré par git.
+- `app.py` est un point d'entrée mince ; le code vit dans `vinted/`. Modifications **ciblées**, jamais de réécriture complète d'un gros module.
+- Après édition : `python -m py_compile app.py vinted\*.py` puis test réel (voir `AGENTS.md`).
 - **Ne lire que le module concerné** (tableau §2) : le projet est découpé pour économiser les tokens.
 
 ## 2. Carte du code (où toucher pour…)
 | Besoin | Fichier | Contenu |
 |---|---|---|
-| Routes web, `main()`, redémarrage | `app.py` (~610 l.) | 25 routes Flask, point d'entrée |
+| Point d'entrée, version | `app.py` (~30 l.) | `APP_VERSION = "3.1"`, lance `vinted.ui.main_window.run()` |
+| Routes → non : plus de serveur web | — | l'application est 100 % native PySide6 depuis la v3.1 |
 | Lire un mail, un PDF, un prix, une échéance | `vinted/parsing.py` | fonctions pures, sans état |
-| Données d'affichage partagées web + natif | `vinted/services.py` | `label_rows` (photo), `sale_rows` (statut, `ship_hours`, `label_id`), `sales_csv`, `parse_amount` |
-| Chemins, `.env`, base JSON, réglages | `vinted/storage.py` | `BASE`/`DATA`/`STATIC`, `db_load`/`db_save`, API `get_*`/`put_*` |
-| Boîte mail, connexion IMAP, dossiers | `vinted/mailbox.py` | `imaplib`, lecture seule |
-| Ventes, statuts, catégories | `vinted/sales.py` | `LAB_*`, `STATUS_*`, `label_categories`, `sale_statuses` |
+| Données d'affichage | `vinted/services.py` | `label_rows` (photo), `sale_rows` (statut, `ship_hours`, `label_id`), `sales_csv`, `parse_amount`, `STATUS_FR` |
+| Chemins, `.env`, base SQLite, réglages | `vinted/storage.py` | `BASE`/`DATA`/`STATIC`, `db_load`/`db_save`, API `get_*`/`put_*` |
+| Boîte mail, connexion IMAP, dossiers | `vinted/mailbox.py` | `imaplib`, lecture seule (+ réglages historiques `settings.json`) |
+| Comptes mail multiples | `vinted/accounts.py` | collection `accounts`, secrets `data/mail/<compte>/secret`, `public_account`, `upsert_account` |
+| Ventes, statuts, catégories | `vinted/sales.py` | `LAB_*`, `STATUS_*`, `label_categories`, `sale_statuses`, `label_dt` |
 | Transporteurs, suivi de colis | `vinted/tracking.py` | `CARRIERS`, laposte/Vinted Go, `tracking_refresh` |
-| Vérification automatique en fond | `vinted/autotracking.py` | cycle horaire, état exposé par `/api/health` |
-| Fenêtre Windows (web) | `vinted/desktop.py` | `pywebview` (WebView2) + `pystray` |
-| Fenêtre Windows **native** (en cours) | `vinted/ui/` | `theme.py`, `main_window.py`, `labels_view.py`, `sales_page.py`, `charts.py` (graphiques QPainter), `settings_dialog.py`, `tracking_dialog.py`, `sync.py`, `actions.py`, `photos.py` (vignettes + cache) |
-| Front | `static/index.html`, `ventes.html`, `settings.js`, `style.css` | 6 catégories, recherche, tri, vue compacte, modale Suivi, réglages |
-| Empaquetage | `packaging/` | `BordereauxVentes.spec`, `installer.iss`, `build.ps1` |
+| Suivi automatique en fond + réglage | `vinted/autotracking.py` | cycle horaire, `auto_tracking_config_set`, état dans `data/auto_tracking.json` |
+| Fenêtre native | `vinted/ui/main_window.py` | fenêtre, onglets, tray, instance unique (`data/app.lock`), suivi auto annoncé, journal, `run()` |
+| Liste des bordereaux | `vinted/ui/labels_view.py` | catégories, groupes, recherche, tri, chips, preuves d'envoi, fusion de groupe |
+| Page Ventes & bénéfices | `vinted/ui/sales_page.py` | KPI, période/granularité, tableau éditable, filtres, « À savoir », export CSV |
+| Graphiques natifs | `vinted/ui/charts.py` | `BarChart`, `LineChart`, `DonutChart` (QPainter) |
+| Vignettes photos | `vinted/ui/photos.py` | `PhotoCache` (réseau asynchrone + cache `data/photos/`), `Thumb`, `rounded_pixmap` |
+| Dialogues | `vinted/ui/settings_dialog.py`, `tracking_dialog.py` | réglages (boîtes, suivi auto, redémarrage), suivi d'un colis |
+| Synchro IMAP, actions | `vinted/ui/sync.py`, `actions.py` | `sync_all`, marquer envoyé, suivi, suppression, fusion PDF, import `.eml`, relance |
+| Thème | `vinted/ui/theme.py` | palettes clair/sombre, feuille de style globale |
+| Empaquetage | `packaging/` | `BordereauxVentes.spec`, `installer.iss` (3.1), `build.ps1` |
+| Ressources | `static/` | `icon.ico`, `icon.png` uniquement |
 
 ## 3. Fonctionnement (l'essentiel)
-- **Interface native PySide6 par défaut** (`python app.py` ou l'exe) : aucun serveur HTTP,
-  aucun navigateur possible. L'ancienne interface web reste disponible avec `--ui web`.
-  - `vinted/ui/main_window.py` : fenêtre, onglets Bordereaux / Ventes, synchronisation en QThread
-  - `vinted/ui/labels_view.py` : 6 catégories, groupes par article, recherche, tri, actions
-  - `vinted/ui/sales_page.py` : coûts éditables, KPI, graphique (QPainter), export CSV
-  - `vinted/ui/settings_dialog.py` : boîtes mail multiples, test IMAP, dossier de données
-  - `vinted/ui/tracking_dialog.py` : n° de suivi, transporteur, événements, vérification réseau
-  - `vinted/ui/sync.py` : synchronisation IMAP multi-boîtes, hors fil d'interface
-  - `vinted/ui/actions.py` : ouverture PDF, marquage envoyé, suppression, fusion, import .eml
-- Thème (`vinted/ui/theme.py`) : palette douce, suit le thème Windows (`VINTED_THEME=dark|light`).
-- `STATIC` = ressources embarquées (web uniquement) ; `BASE`/`DATA` = à côté de l'exécutable.
-  `VINTED_DATA=<dossier>` force le dossier de données (ex. partage NAS).
-- **Plusieurs boîtes mail** (`vinted/accounts.py`) : collection `accounts` dans la base,
-  mot de passe par boîte dans `data/mail/<compte>/secret` (jamais dans la base). Chaque
-  bordereau/vente porte son `account` ; le rapprochement vente↔bordereau se fait **dans une
-  même boîte**. `/api/sync` lit toutes les boîtes actives, isole les erreurs par boîte, et
-  garde un `seen_uids` par compte. L'ancien `settings.json` devient le compte `default`.
-- `STATIC` = ressources embarquées (lues dans `_MEIPASS` une fois empaqueté) ;
-  `BASE`/`DATA` = **à côté de l'exécutable** (ou du code en développement).
-  `VINTED_DATA=<dossier>` force le dossier de données (ex. partage NAS).
-- **Catégories** (6, dans cet ordre) : `A_ENVOYER_URGENT` (échéance < 48 h), `A_ENVOYER`,
-  `EN_TRANSIT`, `LIVRE` (livré, en attente de finalisation), `TERMINE`, `ANNULE`.
-  La preuve d'envoi reste : marquage manuel > suivi transporteur > échéance dépassée.
-- Statut d'une vente = mail « La transaction est finalisée » ; sans confirmation après
+- **Interface native PySide6 uniquement** (v3.1) : aucun serveur HTTP, aucun navigateur, aucune
+  dépendance Flask/webview. `python app.py` ou l'exe ouvre la fenêtre.
+  - `main_window.py` : onglets Bordereaux / Ventes, synchronisation en QThread, vérification
+    globale des suivis, import `.eml` (bouton + glisser-déposer), préférences `QSettings`
+    (tri, vue compacte, géométrie).
+  - **Comportement Windows** : `QSystemTrayIcon` (Ouvrir / Vérifier les suivis / Quitter) ; la
+    croix masque la fenêtre dans la zone de notification (notification une seule fois) ;
+    instance unique par dossier de données (`QLockFile` sur `data/app.lock` + canal
+    `QLocalServer` pour réafficher la fenêtre) ; `VINTED_NO_TRAY=1` et `VINTED_SMOKE_SECONDS`
+    pour les tests ; erreurs non gérées et démarrage journalisés dans `data/app.log`.
+  - **Suivi automatique** : `auto_tracking_config_load/state_load/start` +
+    `ensure_tracking_fresh` au démarrage dans un fil de fond ; l'UI regarde toutes les 30 s
+    (`_poll_auto_tracking`) et annonce colis partis / états changés (barre d'état + tray).
+- **Page Bordereaux** : 6 catégories (`A_ENVOYER_URGENT` < 48 h, `A_ENVOYER`, `EN_TRANSIT`,
+  `LIVRE`, `TERMINE`, `ANNULE`) ; preuve d'envoi : marquage manuel > suivi transporteur >
+  échéance dépassée. Chips « expiré / bientôt », lien de suivi cliquable, fusion par groupe
+  ou sélection, photos en cache.
+- **Page Ventes** : le CA, le bénéfice, la marge et les graphiques ne comptent **que les ventes
+  confirmées** (« La transaction est finalisée ») ; les ventes en attente et annulées sont
+  affichées à part (KPI dédiés, filtres). Coûts : `None` = non saisi (bandeau « sans coût
+  d'achat »), `0` = explicitement nul ; `listed_at` (AAAA-MM-JJ) éditable ; suppression
+  confirmée. Export CSV 12 colonnes via `services.sales_csv`.
+- **Ventes** : statut = mail « La transaction est finalisée » ; sans confirmation après
   `CONFIRM_DELAY_DAYS` (14 j) → annulée.
-- Suivi : `laposte.fr` (Colissimo, Chronopost), `carrier.vintedgo.com` ; Mondial Relay n'expose
-  rien de public → lien + « Marquer envoyé ».
+- **Suivi** : `laposte.fr` (Colissimo, Chronopost), `carrier.vintedgo.com` ; Mondial Relay
+  n'expose rien de public → « Page du transporteur » + « Marquer envoyé ».
 - **Base SQLite** `data/vinted.db` (table `records` : collection + clé + JSON, et `meta`).
-  `db_load()` renvoie toujours le même dictionnaire (`labels`, `sales`, `completed`, `seen_uids`) ;
-  `db_save()` n'écrit **que les lignes modifiées** (plus de réécriture intégrale).
-  `settings.json` reste un JSON (petit, modifié à la main).
+  `db_load()` renvoie toujours le même dictionnaire (`labels`, `sales`, `completed`,
+  `accounts`, `seen_uids`) ; `db_save()` n'écrit **que les lignes modifiées**.
+  `data/settings.json` reste un petit JSON (réglage `tracking` du suivi auto, anciens réglages).
+- **Données** : `VINTED_DATA=<dossier>` force le dossier ; sinon `data/` à côté de l'exe ou du code.
+  Mots de passe dans `data/mail/<compte>/secret` (jamais dans la base).
 
 ## 4. Commandes utiles
 ```powershell
 # lancer en développement (fenêtre)
-python app.py
-# serveur seul, sans fenêtre (tests)
-python app.py --no-gui --port 5180
-# reconstruire exe + installeur
+.\.venv\Scripts\python.exe app.py
+# test rapide : fermeture automatique après 8 s, sans icône de notification
+$env:VINTED_SMOKE_SECONDS="8"; $env:VINTED_NO_TRAY="1"; .\.venv\Scripts\python.exe app.py
+# reconstruire exe + installeur (utilise .venv s'il existe, Inno Setup 7 requis)
 powershell -NoProfile -File packaging\build.ps1
 ```
 - Programme : `dist\BordereauxVentes\BordereauxVentes.exe`
-- Installeur : `packaging\Output\BordereauxVentes-Setup-3.0.exe` (par utilisateur, sans admin)
+- Installeur : `packaging\Output\BordereauxVentes-Setup-3.1.exe` (par utilisateur, sans admin)
+- Dépendances : `pypdf`, `PySide6-Essentials`, `pyinstaller` (voir `requirements.txt`). `.venv/`
+  local est ignoré par git ; Inno Setup 7 : `%LOCALAPPDATA%\Programs\Inno Setup 7\ISCC.exe`.
+- Tests jetables : hors dépôt (dossier temporaire), avec `VINTED_DATA` pointant vers un dossier
+  temporaire et `QT_QPA_PLATFORM=offscreen` pour les tests d'interface.
 
 ## 5. Pièges connus
-- Git exige `safe.directory` pour le partage ; GitHub refuse le jeton en `http.extraHeader`
-  → credential helper basique (voir `AGENTS.md`).
-- `gh.exe` : `C:\Program Files\GitHub CLI\gh.exe` (chemin complet si le PATH n'est pas relu).
-- WebView2 : présent sur Windows 10 22H2+/11 ; l'installeur prévient s'il manque.
-- Une seule instance à la fois : `labels.json` est réécrit en entier (SQLite prévu, Phase 4).
-- Le dossier de travail NAS peut être lent : les builds (dist/, build/) restent hors git.
+- **Instance unique** : sous Windows, `QLocalServer.listen()` accepte plusieurs serveurs avec le
+  même nom ; c'est `QLockFile` (`data/app.lock`) qui garantit l'instance unique.
+- **Tray** : `QSystemTrayIcon.isSystemTrayAvailable()` est faux en `offscreen` ; en test, la
+  croix ne masque que si `win._tray` est renseigné.
+- **Photos** : URLs Vinted distantes, chargées en tâche de fond (`QThreadPool`) et mises en
+  cache dans `data/photos/` ; hors ligne la vignette reste un carré neutre.
+- `gh.exe` : `C:\Program Files\GitHub CLI\gh.exe` (chemin complet si le PATH n'est pas relu) ;
+  `git.exe` : `C:\Program Files\Git\cmd\git.exe` (pas toujours dans le PATH d'un shell neuf).
+- L'icône de notification et le thème suivent Windows (`VINTED_THEME=dark|light` pour forcer).
+- Le dossier de travail NAS peut être lent : les builds (`dist/`, `build/`) restent hors git.
 
 ## 6. État
-- v3.0 : application Windows + **base SQLite**. Migration automatique de `labels.json`
-  (sauvegarde `labels.json.avant-sqlite-<date>`, JSON conservé, **retour arrière** = supprimer
-  `data/vinted.db`).
-- Fait : découpage `vinted/` (app.py 1686 → ~610 l.), fenêtre/tray/exe/installeur, docs compactes.
-- Mesure de la migration : 50 bordereaux, 55 ventes, 48 transactions, 53 UID — routes en 200.
-- À faire : Release GitHub avec l'installeur, comptes/multi-PC si le projet s'étend.
-- **Migration native (en cours)** : plan détaillé et cases cochées dans `PLAN_NATIF.md`.
-  Phase 0 faite : suivi auto réparé (imports `db_load`/`db_save`), preset iCloud, coûts
-  des ventes nullables (`None` = non saisi). Phase 1 faite : `vinted/services.py` (source
-  unique des lignes bordereaux/ventes, CSV, montants) consommé par `app.py` et le natif ;
-  `label_dt` réparé (`parsedate_to_datetime` manquant). Phase 2 faite : parité Bordereaux
-  (vignettes photo `vinted/ui/photos.py` + cache `data/photos/`, chips urgence, preuves
-  d'envoi, lien suivi cliquable, fusion de groupe, « Vérifier les suivis », « Ajouter des
-  .eml », page transporteur dans le dialog Suivi, `QSettings` tri/compact/géométrie, icône).
-  Phase 3 faite : page Ventes complète (9 KPI, période/granularité, 5 graphiques QPainter,
-  « À savoir », Top 5, tableau éditable + filtres + suppression, export CSV, historique de
-  synchro sur l'onglet Ventes). Règle : CA/bénéfice/graphiques = **ventes confirmées
-  uniquement** (l'ancienne page web comptait aussi les ventes en attente). Phase 4 faite :
-  réglages complets (état des boîtes, boîte active, dossiers après test, aide mot de passe,
-  suppression confirmée, « Tout oublier », suivi auto activable/intervalle, « Redémarrer
-  l'application »). Phase 5 faite : tray Qt (croix → zone de notification), instance unique
-  (`data/app.lock` + canal `QLocalServer`), suivi automatique réellement lancé dans le natif
-  avec annonce des changements, journal `data/app.log`, icône. L'ancienne UI web reste
-  jusqu'à la phase 6.
+- **v3.1 : application 100 % native** — l'ancienne interface web (Flask, HTML/JS, pywebview,
+  pystray) et `vinted/desktop.py` ont été supprimés après parité complète (plan et cases :
+  `PLAN_NATIF.md`).
+- Fait : réglages complets (boîtes multiples, suivi auto, redémarrage), page Ventes complète
+  (9 KPI, 5 graphiques QPainter, « À savoir », top 5, tableau éditable, CSV), tray + instance
+  unique + suivi auto annoncé + journal, base SQLite, vignettes en cache.
+- Corrections notables : imports manquants réparés dans `autotracking.py` (`db_load`/`db_save`)
+  et `sales.py` (`parsedate_to_datetime`), preset iCloud, coûts nullables.
+- À faire : Release GitHub avec l'installeur 3.1, phase 7 optionnelle de `PLAN_NATIF.md`
+  (liste virtualisée si >300 bordereaux, raccourcis clavier, notifications Windows).

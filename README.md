@@ -1,18 +1,18 @@
 # Vinted : bordereaux + ventes & bénéfices
 
-Web app locale qui lit tes mails Vinted (ou des .eml que tu déposes) :
+Application Windows **native** (PySide6) qui lit tes mails Vinted (ou des `.eml` que tu déposes) :
 
-- **Bordereaux** : récupère le PDF joint, l'associe à l'article (avec la photo), regroupe les bordereaux d'un même article et les fusionne en un PDF.
-- **Suivi de colis** : le transporteur est déduit du n° de suivi (Colissimo, Chronopost, Mondial Relay, Vinted Go…) et son service public est interrogé — sans compte ni clé — pour savoir si le colis est parti. Un bordereau peut aussi être marqué **« envoyé » à la main** (bouton), et son n° de suivi corrigé. Dès que le colis est parti, la commande passe dans « Envoyés ».
-  **La vérification tourne toute seule** : au démarrage de l'appli puis toutes les heures, sans navigateur ouvert ; la page Bordereaux se met à jour et annonce les colis détectés comme partis. Le bouton « Vérifier les suivis » force un passage. Réglage facultatif dans `data/settings.json` : `"tracking": {"auto": true, "interval_min": 60}` (pour arrêter : `"auto": false`).
-- **Ventes & bénéfices** : lit les mails « Ton article s'est vendu ! » (prix, date, photo). Tu saisis tes coûts (achat, livraison, autres) et l'appli calcule bénéfices, marge, graphiques et stats (rythme, meilleur jour, délais…). Export CSV (compatible Excel FR).
+- **Bordereaux** : récupère le PDF joint, l'associe à l'article (avec sa photo), regroupe les bordereaux d'un même article et les fusionne en un PDF.
+- **Suivi de colis** : le transporteur est déduit du n° de suivi (Colissimo, Chronopost, Mondial Relay, Vinted Go…) et son service public est interrogé — sans compte ni clé — pour savoir si le colis est parti. Un bordereau peut aussi être marqué **« envoyé » à la main** (bouton), et son n° de suivi corrigé. Dès que le colis est parti, la commande passe dans « En transit » / « Livré ».
+  **La vérification tourne toute seule** : au démarrage de l'appli puis à l'intervalle choisi (60 min par défaut), sans navigateur ouvert ; la liste se met à jour et annonce les colis détectés comme partis (barre d'état et notification). Réglable dans **Réglages → Suivi automatique des colis** (ou `data/settings.json` : `"tracking": {"auto": true, "interval_min": 60}`). Le bouton « Vérifier les suivis » force un passage.
+- **Ventes & bénéfices** : lit les mails « Ton article s'est vendu ! » (prix, date, photo). Tu saisis tes coûts (achat, livraison, autres) et l'appli calcule bénéfices, marge, graphiques et statistiques (rythme, meilleur jour, délais…). Seules les ventes **confirmées** (« La transaction est finalisée ») entrent dans le chiffre d'affaires. Export CSV (compatible Excel FR).
 - **Boîte mail** : la connexion se configure directement dans l'appli (bouton « Réglages »), avec un test de connexion et la liste de tes dossiers. Aucun redémarrage nécessaire : les réglages s'appliquent immédiatement.
 
-Elle ne se connecte jamais à Vinted : uniquement à ta boîte mail, en lecture seule.
+Elle ne se connecte jamais à Vinted : uniquement à ta boîte mail, en lecture seule, et aux pages publiques de suivi des transporteurs.
 
 ## Installer l'application (Windows 10 22H2 / 11)
 
-1. Double-clique sur **`BordereauxVentes-Setup-3.0.exe`**.
+1. Double-clique sur **`BordereauxVentes-Setup-3.1.exe`**.
 2. Suis l'assistant (aucun droit administrateur demandé, installation pour ton compte).
    Tu peux cocher « raccourci sur le Bureau » et « démarrer avec Windows ».
 3. Lance **Bordereaux & Ventes** depuis le raccourci : la fenêtre s'ouvre, comme n'importe
@@ -21,6 +21,10 @@ Elle ne se connecte jamais à Vinted : uniquement à ta boîte mail, en lecture 
 La croix de la fenêtre ne quitte pas l'application : elle continue dans la **zone de
 notification** (icône près de l'horloge) pour surveiller les colis. Clic droit sur l'icône →
 *Ouvrir*, *Vérifier les suivis*, *Quitter*. Désinstallation : Paramètres → Applications.
+
+L'application est en **instance unique** : si elle est déjà ouverte (ou cachée dans la zone de
+notification), la relancer réaffiche simplement sa fenêtre. Les erreurs sont journalisées dans
+`data/app.log`.
 
 ## Lancer depuis les sources (développement)
 
@@ -31,12 +35,15 @@ pip install -r requirements.txt
 python app.py
 ```
 
-La fenêtre s'ouvre automatiquement. Options : `--port 8080` (port différent),
-`--no-gui` (serveur seul, sans fenêtre, pour les tests).
+La fenêtre s'ouvre automatiquement (`--version` affiche la version ; `--help` liste les options).
 
 Sur Windows, tu peux aussi **double-cliquer sur `Lancer Vinted.bat`** : il trouve Python tout
 seul et démarre l'application. Il fonctionne aussi quand le dossier est sur un partage réseau
 (chemin `\\NAS\...`).
+
+Variables d'environnement utiles : `VINTED_DATA=<dossier>` (emplacement des données),
+`VINTED_THEME=dark|light` (force le thème), `VINTED_SMOKE_SECONDS=8` (ferme la fenêtre au bout
+de N secondes, pour les tests), `VINTED_NO_TRAY=1` (désactive l'icône de notification).
 
 ## Reconstruire l'exécutable et l'installeur
 
@@ -45,11 +52,10 @@ powershell -NoProfile -File packaging\build.ps1
 ```
 
 - `dist\BordereauxVentes\BordereauxVentes.exe` : le programme (mode « dossier », démarrage rapide).
-- `packaging\Output\BordereauxVentes-Setup-3.0.exe` : l'installeur à distribuer.
+- `packaging\Output\BordereauxVentes-Setup-3.1.exe` : l'installeur à distribuer.
 
 Prérequis sur la machine de compilation : `pip install -r requirements.txt` (inclut PyInstaller)
-et Inno Setup 7. WebView2 est fourni par Windows 10 22H2 et Windows 11 ; l'installeur prévient
-s'il manque.
+et Inno Setup 7. Le script utilise automatiquement `.venv\Scripts\python.exe` s'il existe.
 
 ## Connecter une ou plusieurs boîtes mail
 
@@ -58,34 +64,36 @@ s'il manque.
    Pour Infomaniak, génère un **mot de passe d'application** dans le Manager (Service Mail).
    Guide : https://www.infomaniak.com/fr/support/faq/2427/synchroniser-ses-mails-sur-tous-ses-appareils
 3. Clique sur **Tester la connexion** : l'appli vérifie le serveur et te propose la liste de tes dossiers.
-4. Choisis le dossier (INBOX par défaut), puis **Ajouter cette boîte**.
+4. Choisis le dossier (INBOX par défaut), puis **Enregistrer**.
 5. Recommence pour chaque compte Vinted : **plusieurs boîtes coexistent** dans la même liste.
-   Un champ « Nom de la boîte » (Vinted A, Vinted B…) aide à les distinguer ; un filtre
-   apparaît sur la page Bordereaux dès qu'il y en a plusieurs.
+   Un champ « Nom de la boîte » (Vinted A, Vinted B…) aide à les distinguer ; une boîte peut être
+   désactivée sans être supprimée ; un filtre apparaît sur la page Bordereaux dès qu'il y en a plusieurs.
 6. Clique sur **Synchroniser les boîtes mail** : toutes les boîtes actives sont lues, les
    bordereaux arrivent ensemble. Une boîte en erreur (mot de passe expiré) n'empêche pas les autres.
+   Sur la page Ventes, le sélecteur « Historique » permet de choisir combien de jours relire.
 
 Chaque mot de passe est stocké séparément dans `data/mail/<compte>/secret` (jamais dans la base
-de données, jamais envoyé au navigateur). Les réglages historiques de `data/settings.json`
-deviennent automatiquement la première boîte.
+de données, jamais affiché). Les réglages historiques de `data/settings.json` deviennent
+automatiquement la première boîte.
 
 Pour Gmail, il faut activer l'IMAP et utiliser un **mot de passe d'application** (validation en deux étapes).
 Microsoft (Outlook/Hotmail) bloque souvent les mots de passe simples : la connexion peut échouer.
 
 ## Redémarrer l'appli depuis l'interface
 
-Le bouton **Réglages → Maintenance → Redémarrer l'application** relance le serveur
-(utile après une mise à jour du code ou s'il ne répond plus). La page attend le retour du serveur
-et se recharge ; le journal du nouveau processus est écrit dans `data/app.log`.
-Si le redémarrage échoue, relance `python app.py` dans le dossier.
+Le bouton **Réglages → Maintenance → Redémarrer l'application** relance proprement l'application
+(utile après une mise à jour du code ou si elle ne répond plus). Le journal du nouveau processus
+est écrit dans `data/app.log`. Si le redémarrage échoue, relance `python app.py` dans le dossier.
 
-Sans IMAP, tu peux glisser des fichiers `.eml` dans les pages.
+Sans IMAP, tu peux glisser des fichiers `.eml` dans la fenêtre ou utiliser **Ajouter des .eml**.
 
 ## Données
 
 Tout est dans le dossier `data/` : une base **SQLite** (`vinted.db`), les PDF des bordereaux
-(`pdfs/`) et les réglages (`settings.json`). Rien ne sort de ta machine. Les coûts que tu saisis
-ne sont jamais écrasés par une nouvelle synchronisation.
+(`pdfs/`), les photos d'articles mises en cache (`photos/`), les réglages (`settings.json`), les
+mots de passe des boîtes (`mail/`), le journal (`app.log`) et le verrou d'instance unique
+(`app.lock`). Rien ne sort de ta machine. Les coûts que tu saisis ne sont jamais écrasés par une
+nouvelle synchronisation.
 
 La base s'écrit **enregistrement par enregistrement** : modifier un bordereau n'écrit plus tout
 le fichier, et une coupure ne peut pas corrompre l'ensemble des données.
@@ -105,9 +113,10 @@ setx VINTED_DATA "\\TRUENAS\projet-documents\vinted-bordereaux\data"
 Mises à jour et désinstallation ne touchent jamais à `data/` : seuls les fichiers du programme
 sont remplacés ou supprimés.
 
-Le mot de passe est enregistré **en clair** dans `data/settings.json` : l'appli n'écoute que sur
-`127.0.0.1`, mais si le dossier est posé sur un partage réseau, **le fichier devient lisible par
-qui a accès au partage**. Réserve l'accès aux personnes de confiance, ou déplace la config hors du partage.
+Les mots de passe des boîtes (et l'ancien réglage éventuel de `settings.json`) sont enregistrés
+**en clair** dans `data/mail/<compte>/secret`. Si le dossier est posé sur un partage réseau,
+**ces fichiers deviennent lisibles par qui a accès au partage**. Réserve l'accès aux personnes
+de confiance, ou déplace la configuration hors du partage.
 
 ## Travailler depuis deux PC (partage réseau)
 
@@ -119,18 +128,19 @@ Le projet peut vivre sur un partage SMB et être ouvert depuis plusieurs ordinat
 
 - Sur chaque PC, ouvre ce dossier comme espace de travail (ou mappe-le sur un lecteur réseau).
 - Chaque PC a besoin de Python, et une fois des dépendances : `pip install -r requirements.txt`.
-- Lance l'appli en double-cliquant `Lancer Vinted.bat` depuis le partage, puis ouvre http://127.0.0.1:5173.
-- **Une seule instance à la fois** sur les données : `data/labels.json` est réécrit en entier à chaque
-  modification, deux instances simultanées (deux PC) peuvent s'écraser mutuellement.
+- Lance l'appli en double-cliquant `Lancer Vinted.bat` depuis le partage.
+- **Une seule instance à la fois** sur un même dossier de données : le verrou `data/app.lock`
+  l'impose (relancer l'appli réaffiche la fenêtre déjà ouverte).
 - Les données sont communes : bordereaux, ventes, coûts saisis et réglages de la boîte mail.
 - Évite de poser ce dossier dans un dossier synchronisé (OneDrive, Dropbox…), qui créerait des conflits.
 
 ## Limites connues
 
-- Seuls les mails « Bordereau d'envoi Vinted » et « Ton article s'est vendu ! » sont reconnus.
+- Seuls les mails « Bordereau d'envoi Vinted », « Ton article s'est vendu ! » et « La transaction est finalisée » sont reconnus.
 - Une vente annulée ou remboursée n'est pas détectée : retire-la avec la croix dans le tableau.
 - Vente et bordereau sont associés par le titre de l'article, dans l'ordre chronologique.
 - Suivi automatique : Colissimo et Chronopost passent par le flux public de laposte.fr, Vinted Go par
   celui de vintedgo.com. **Mondial Relay n'expose aucun suivi public sans compte** : pour ses colis,
   utilise le bouton « Suivi » → « Page du transporteur » puis « Marquer envoyé ».
-
+- Les photos d'articles sont chargées depuis les URLs Vinted (Internet nécessaire la première fois,
+  puis cache local dans `data/photos/`).

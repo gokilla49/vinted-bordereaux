@@ -11,7 +11,7 @@ Migration : au premier démarrage après mise à jour, un `labels.json` existant
 automatiquement (copie de sauvegarde `labels.json.avant-sqlite-<date>`), puis laissé en
 place, intact. Retour arrière possible en supprimant `vinted.db` : l'ancien JSON est réutilisé.
 
-`settings.json` reste un JSON : il est minuscule, relu à chaque requête et modifié à la main.
+`settings.json` reste un JSON : il est minuscule, relu au démarrage et modifié à la main.
 """
 import json
 import os

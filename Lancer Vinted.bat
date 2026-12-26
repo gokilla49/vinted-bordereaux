@@ -15,7 +15,7 @@ if not defined PY (
 )
 
 rem Verifie les dependances ; les installe au premier lancement sur un nouveau PC.
-"%PY%" -c "import flask, pypdf" >nul 2>nul
+"%PY%" -c "import PySide6, pypdf" >nul 2>nul
 if errorlevel 1 (
   echo Installation des dependances ^(une seule fois par ordinateur^)...
   "%PY%" -m pip install -r "%~dp0requirements.txt"

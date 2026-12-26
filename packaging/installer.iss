@@ -10,7 +10,7 @@
 ;   désinstallation : seuls les fichiers du programme sont remplacés.
 
 #define AppName "Bordereaux & Ventes"
-#define AppVersion "3.0"
+#define AppVersion "3.1"
 #define AppExe "BordereauxVentes.exe"
 #define AppId "{{8F3C2B41-6D7A-4E52-9C1D-7A5B2E4F9C10}"
 
@@ -64,26 +64,3 @@ Filename: "{app}\{#AppExe}"; Description: "Lancer {#AppName}"; Flags: nowait pos
 [UninstallDelete]
 ; uniquement les fichiers produits par PyInstaller ; data/ est conservé volontairement
 Type: filesandordirs; Name: "{app}\_internal"
-
-[Code]
-{ WebView2 (moteur Edge) : présent d'origine sur Windows 10 22H2 et Windows 11.
-  S'il manque, la fenêtre ne peut pas s'afficher : on prévient avec le lien officiel. }
-function WebView2Present(): Boolean;
-var
-  Value: String;
-begin
-  Result :=
-    RegQueryStringValue(HKLM, 'SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', Value) or
-    RegQueryStringValue(HKLM, 'SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', Value) or
-    RegQueryStringValue(HKCU, 'SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', Value);
-end;
-
-procedure InitializeWizard();
-begin
-  if not WebView2Present() then
-    MsgBox('Le composant « WebView2 » de Microsoft est absent de cet ordinateur.' + #13#10 +
-           'Il est nécessaire pour afficher la fenêtre de l''application.' + #13#10#13#10 +
-           'Télécharge-le ici (installation en un clic) :' + #13#10 +
-           'https://go.microsoft.com/fwlink/p/?LinkId=2124703',
-           mbInformation, MB_OK);
-end;

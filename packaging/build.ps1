@@ -7,7 +7,7 @@
 #
 # Sorties :
 #   dist\BordereauxVentes\BordereauxVentes.exe        (programme)
-#   packaging\Output\BordereauxVentes-Setup-2.2.exe   (installeur)
+#   packaging\Output\BordereauxVentes-Setup-3.1.exe   (installeur)
 param(
     [string]$Python = "python",
     [string]$Iscc = "$env:LOCALAPPDATA\Programs\Inno Setup 7\ISCC.exe"
@@ -17,6 +17,10 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Push-Location $root
 try {
+    # environnement de développement local prioritaire s'il existe (.venv ignoré par git)
+    if ($Python -eq "python" -and (Test-Path -LiteralPath ".venv\Scripts\python.exe")) {
+        $Python = ".venv\Scripts\python.exe"
+    }
     Write-Host "== PyInstaller" -ForegroundColor Cyan
     & $Python -m PyInstaller "packaging\BordereauxVentes.spec" --noconfirm
     if ($LASTEXITCODE -ne 0) { throw "PyInstaller a échoué ($LASTEXITCODE)" }

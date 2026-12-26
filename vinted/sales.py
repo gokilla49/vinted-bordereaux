@@ -179,7 +179,7 @@ def label_categories(db, now=None):
             except ValueError:
                 limit = None
             if limit is not None and limit <= now:
-                # ISO 8601 : un datetime serait sérialisé en HTTP-date (« Mon, 02 Mar… ») par Flask
+                # ISO 8601 (format stable, indépendant de la locale)
                 cat, since, source = LAB_TRANSIT, limit.isoformat(timespec="minutes"), "delai"
             elif limit is not None and (limit - now).total_seconds() <= URGENT_HOURS * 3600:
                 cat, since, source = LAB_URGENT, None, None

@@ -15,21 +15,22 @@ from PyInstaller.utils.hooks import collect_all
 ROOT = Path(SPECPATH).parent
 APP_NAME = "BordereauxVentes"
 
-datas = [(str(ROOT / "static"), "static")]
+datas = [(str(ROOT / "static"), "static")]  # icônes seulement (icon.ico, icon.png)
 binaries = []
 hiddenimports = [
-    "webview.platforms.winforms",
-    "pystray._win32",
     "vinted.ui.main_window",
     "vinted.ui.labels_view",
     "vinted.ui.sales_page",
+    "vinted.ui.charts",
+    "vinted.ui.photos",
     "vinted.ui.settings_dialog",
     "vinted.ui.tracking_dialog",
     "vinted.ui.sync",
     "vinted.ui.actions",
+    "vinted.services",
 ]
 
-for package in ("webview", "pystray", "PIL", "pythonnet", "clr_loader", "PySide6"):
+for package in ("PySide6",):
     try:
         pkg_datas, pkg_binaries, pkg_hidden = collect_all(package)
     except Exception:

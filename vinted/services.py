@@ -1,8 +1,8 @@
 """Couche de service partagée entre l'interface native et l'ancienne interface web.
 
-Fonctions sans Flask ni Qt : elles préparent les données d'affichage (bordereaux avec photo,
-ventes enrichies), l'export CSV et la lecture des montants. Une seule source de vérité pour
-les deux interfaces le temps de la migration (phases 1 → 6 de PLAN_NATIF.md).
+Fonctions sans Qt : elles préparent les données d'affichage (bordereaux avec photo, ventes
+enrichies), l'export CSV et la lecture des montants. Une seule source de vérité, partagée par
+les écrans de la fenêtre native.
 """
 import csv
 import io

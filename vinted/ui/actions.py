@@ -1,7 +1,7 @@
 """Actions sur les bordereaux, appelées directement par l'interface native.
 
 Aucun HTTP : chaque fonction charge la base, la modifie, l'enregistre et renvoie
-(ok, message) ou la donnée à réafficher. Ce sont les équivalents directs des routes Flask.
+(ok, message) ou la donnée à réafficher. Ce sont les équivalents directs des anciennes routes.
 """
 import email
 import io
