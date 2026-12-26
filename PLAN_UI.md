@@ -50,11 +50,19 @@ avec `demo-vinted-data` (hors dépôt), puis validation visuelle avant la phase 
       + rendus large 1320 / étroit 800 vérifiés.
 
 ## Phase C — Liste des bordereaux responsive & moderne
-- [ ] Délégué : mode « ligne » (large) ↔ « carte 2 étages » (étroit), boutons icônes avec
-      libellés adaptatifs, menu « ⋯ » en étroit, liseré de catégorie coloré, photo arrondie,
-      pills « envoyé / bientôt », hover.
-- [ ] États vides illustrés (icône + message + bouton d'action).
-- [ ] Tests : hit-test des nouveaux boutons, bascule de mode à 760 px.
+- [x] Délégué : mode « ligne » (carte ≥ 760 px) ↔ « carte 2 étages » (texte puis rangée de
+      boutons, < 760 px) ; en dessous de 520 px les boutons passent en icônes seules.
+- [x] Boutons à icônes dessinées : Ouvrir (external), Suivi (truck), Marquer envoyé (check) /
+      Annuler l'envoi (close), suppression (corbeille, rouge au survol) ; hover teinté.
+- [x] Liseré coloré de catégorie à gauche des cartes (rayon 12), étiquette de boîte en pill
+      teintée, badges de groupe en pill, compteurs de catégorie en pastilles colorées,
+      en-tête de groupe : photo 48 px arrondie + « Fusionner le groupe » avec icône (libellé
+      raccourci « Fusionner » sous 600 px).
+- [x] États vides illustrés : pastille + icône (inbox / search / layers), titre, texte d'aide
+      (« Aucun résultat », « Rien dans cette catégorie », « Rien dans cette boîte »,
+      « Aucun bordereau pour l'instant »).
+- [x] Test ajouté (`test_labels_list_tall_layout_and_empty_state`) : bascule 2 étages ↔ ligne,
+      hit-test des boutons à icônes, états vides — 24 tests au total.
 
 ## Phase D — Page Ventes responsive
 - [ ] Grilles adaptatives : KPI 5 → 3 → 2 colonnes ; graphiques 2 → 1 colonne ; « À savoir »

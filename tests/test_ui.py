@@ -188,6 +188,71 @@ def test_sales_page_kpi_filters_and_cost_edit(ui_app):
     win.close()
 
 
+def test_labels_list_tall_layout_and_empty_state(ui_app):
+    """Liste : mode 2 étages en fenêtre étroite, boutons à icônes cliquables, états vides illustrés."""
+    now = datetime.now()
+    db = storage.db_load()
+    add_account(db)
+    db["labels"]["l1"] = make_label("l1", article="PULL ROUGE", transaction="t1",
+                                    deadline=now + timedelta(hours=20))
+    db["labels"]["l2"] = make_label("l2", article="CHAUSSURES", transaction="t2",
+                                    deadline=now + timedelta(days=5))
+    storage.db_save(db)
+
+    import vinted.ui.main_window as mw
+    from vinted import sales as vinted_sales
+
+    win = mw.MainWindow()
+    win.resize(800, 720)  # étroit : barre latérale repliée, lignes en carte 2 étages
+    win.show()
+    ui_app.processEvents()
+    view = win.view
+    view.doItemsLayout()
+    ui_app.processEvents()
+
+    def first_row():
+        for i, it in enumerate(view._model.items):
+            if it["type"] == "row":
+                return i, it
+        raise AssertionError("aucune ligne")
+
+    ri, item = first_row()
+    rect = view.visualRect(view._model.index(ri))
+    lay = view._delegate._row_metrics(item["row"], rect.width(), rect.left(), rect.top())
+    assert lay["tall"] is True, "fenêtre étroite : carte sur 2 étages attendue"
+    assert lay["buttons"]["open"].top() > lay["track_rect"].top()
+    assert lay["buttons"]["sent"].bottom() <= lay["card"].bottom()
+    hit = view._hit(lay["buttons"]["sent"].center())
+    assert hit == ("action", "sent", item["row"]["id"]), hit
+    view._activate(hit)
+    ui_app.processEvents()
+    assert storage.db_load()["labels"][item["row"]["id"]].get("manual_sent_at")
+
+    # fenêtre large : retour au mode « une ligne », boutons à droite du texte
+    win.resize(1280, 820)
+    ui_app.processEvents()
+    view.doItemsLayout()
+    ui_app.processEvents()
+    ri, item = first_row()
+    rect = view.visualRect(view._model.index(ri))
+    lay = view._delegate._row_metrics(item["row"], rect.width(), rect.left(), rect.top())
+    assert lay["tall"] is False
+    assert lay["buttons"]["open"].left() > lay["track_rect"].left()
+    assert view._hit(lay["check"].center()) == ("toggle", item["row"]["id"])
+
+    # états vides illustrés
+    view.set_category(vinted_sales.LAB_CANCELLED)
+    empties = [it for it in view._model.items if it["type"] == "empty"]
+    assert empties and empties[0]["icon"] == "layers" and "catégorie" in empties[0]["title"].lower()
+    view.set_category("")
+    view.set_query("introuvable-xyz")
+    empties = [it for it in view._model.items if it["type"] == "empty"]
+    assert empties and empties[0]["icon"] == "search" and empties[0]["title"] == "Aucun résultat"
+    view.set_query("")
+    win._force_quit = True
+    win.close()
+
+
 def test_spinbox_up_increments_and_down_decrements(ui_app):
     """Les boutons du compteur ne doivent pas être inversés ni se chevaucher (thème QSS)."""
     spin = QSpinBox()

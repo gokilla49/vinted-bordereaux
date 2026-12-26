@@ -199,6 +199,12 @@ class _LabelsModel(QAbstractListModel):
 
 # ---------- peinture et détection des clics ----------
 class LabelDelegate(QStyledItemDelegate):
+    """Peinture et hit-test des lignes : mode large (1 ligne) ou carte 2 étages (étroit)."""
+
+    WIDE_MIN = 760       # au-dessus : texte à gauche, boutons à droite sur une ligne
+    ICON_ONLY_MIN = 520  # en dessous : boutons en icônes seules dans la rangée du bas
+    BTN_H = 30
+
     def __init__(self, view):
         super().__init__(view)
         self.view = view
@@ -220,6 +226,41 @@ class LabelDelegate(QStyledItemDelegate):
             f.setPointSizeF(f.pointSizeF() + delta)
         return f
 
+    # ----- boutons d'action -----
+    @staticmethod
+    def _button_specs(row):
+        specs = [("open", "Ouvrir"), ("tracking", "Suivi")]
+        if row.get("category") != sales.LAB_FINISHED:
+            specs.append(("sent", "Annuler l'envoi" if row.get("manual_sent_at") else "Marquer envoyé"))
+        specs.append(("delete", ""))
+        return specs
+
+    @staticmethod
+    def _action_icon(row, action):
+        if action == "open":
+            return "external"
+        if action == "tracking":
+            return "truck"
+        if action == "sent":
+            return "close" if row.get("manual_sent_at") else "check"
+        return "trash"
+
+    @staticmethod
+    def _action_text(row, action):
+        if action == "open":
+            return "Ouvrir"
+        if action == "tracking":
+            return "Suivi"
+        if action == "sent":
+            return "Annuler l'envoi" if row.get("manual_sent_at") else "Marquer envoyé"
+        return ""
+
+    @staticmethod
+    def _button_width(fm, text, icon_only):
+        if icon_only or not text:
+            return 34
+        return 10 + 15 + 6 + fm.horizontalAdvance(text) + 10
+
     # ----- géométrie d'une ligne -----
     def _row_metrics(self, row, width, left=0, top=0):
         base = self.view.font()
@@ -227,48 +268,79 @@ class LabelDelegate(QStyledItemDelegate):
         bold = self._bold(base)
         compact = self.view.compact
         c = self.colors
-        pad_x = 10 if compact else 12
-        pad_y = 6 if compact else 8
-        btn_h = 28
+        tall = width < self.WIDE_MIN
+        icon_only = width < self.ICON_ONLY_MIN
+        pad_right = 12
+        pad_y = 8 if compact else 10
         fm = QFontMetrics(base)
-
-        specs = [("open", "Ouvrir"), ("tracking", "Suivi")]
-        if row.get("category") != sales.LAB_FINISHED:
-            specs.append(("sent", "Annuler l'envoi" if row.get("manual_sent_at") else "Marquer envoyé"))
-        specs.append(("delete", "✕"))
+        accent_col = c[theme.CATEGORY_COLORS.get(row.get("category"), "cancel")]
+        inner_left = left + 17          # place pour le liseré de catégorie (x = left+5..9)
+        check = QRect(inner_left, top + pad_y + 2, 18, 18)
+        text_x = inner_left + 18 + 9
+        specs = self._button_specs(row)
         buttons = {}
-        x = left + width - pad_x
-        for action, text in reversed(specs):
-            bw = fm.horizontalAdvance(text) + 24
-            x -= bw
-            buttons[action] = QRect(x, top + pad_y, bw, btn_h)
-            x -= 6
-        buttons_left = x + 6
 
+        if not tall:
+            # ----- mode large : boutons à droite sur la même ligne -----
+            x = left + width - pad_right
+            for action, text in reversed(specs):
+                bw = self._button_width(fm, text, False)
+                x -= bw
+                buttons[action] = QRect(x, top + pad_y, bw, self.BTN_H)
+                x -= 6
+            buttons_left = x + 6
+            chip = QRect()
+            if self.view._multi_account and row.get("account_label"):
+                txt = str(row["account_label"])
+                cw = QFontMetrics(small).horizontalAdvance(txt) + 16
+                chip = QRect(buttons_left - cw - 8, top + pad_y + 2, cw, 20)
+            text_right = (chip.left() - 8) if not chip.isNull() else (buttons_left - 8)
+            text_w = max(150, text_right - text_x)
+            y = top + pad_y
+            thumb = QRect()
+            title = QRect()
+            if compact:
+                title_x, title_w = text_x, text_w
+                if row.get("photo"):
+                    thumb = QRect(text_x, y, 30, 30)
+                    title_x = text_x + 30 + 8
+                    title_w = max(80, text_w - 38)
+                title = QRect(title_x, y, title_w, 30)
+                y += 30 + 2
+            track_html = _track_html(row, c)
+            detail_html = _detail_html(row, c, self.view._now)
+            track_rect = QRect(text_x, y, text_w, max(16, _doc_height(track_html, text_w, base)))
+            y += track_rect.height() + 1
+            detail_rect = QRect(text_x, y, text_w, _doc_height(detail_html, text_w, base))
+            if detail_rect.height():
+                y += detail_rect.height()
+            card_h = max(y + pad_y, top + pad_y + self.BTN_H + pad_y) - top
+            card = QRect(left, top, width, card_h)
+            return dict(card=card, check=check, buttons=buttons, chip=chip, text_w=text_w,
+                        track_rect=track_rect, track_html=track_html, detail_rect=detail_rect,
+                        detail_html=detail_html, title=title, thumb=thumb, base=base, small=small,
+                        bold=bold, tall=False, icon_only=False, accent=accent_col,
+                        height=card_h + 6)
+
+        # ----- mode étroit : carte sur 2 étages (texte puis rangée de boutons) -----
         chip = QRect()
         if self.view._multi_account and row.get("account_label"):
             txt = str(row["account_label"])
-            chip_w = QFontMetrics(small).horizontalAdvance(txt) + 16
-            chip = QRect(buttons_left - chip_w - 8, top + pad_y, chip_w, 20)
-
-        check = QRect(left + pad_x, top + pad_y + 1, 18, 18)
-        text_x = left + pad_x + 18 + 9
-        text_right = (chip.left() - 8) if not chip.isNull() else (buttons_left - 8)
-        text_w = max(120, text_right - text_x)
-
+            cw = QFontMetrics(small).horizontalAdvance(txt) + 16
+            chip = QRect(left + width - pad_right - cw, top + pad_y + 1, cw, 20)
+        text_right = (chip.left() - 8) if not chip.isNull() else (left + width - pad_right)
+        text_w = max(140, text_right - text_x)
         y = top + pad_y
         thumb = QRect()
         title = QRect()
         if compact:
-            title_x = text_x
-            title_w = text_w
+            title_x, title_w = text_x, text_w
             if row.get("photo"):
-                thumb = QRect(text_x, y, 28, 28)
-                title_x = text_x + 28 + 8
-                title_w = max(80, text_w - 36)
-            title = QRect(title_x, y, title_w, 28)
-            y += 28 + 2
-
+                thumb = QRect(text_x, y, 30, 30)
+                title_x = text_x + 30 + 8
+                title_w = max(80, text_w - 38)
+            title = QRect(title_x, y, title_w, 30)
+            y += 30 + 2
         track_html = _track_html(row, c)
         detail_html = _detail_html(row, c, self.view._now)
         track_rect = QRect(text_x, y, text_w, max(16, _doc_height(track_html, text_w, base)))
@@ -277,37 +349,47 @@ class LabelDelegate(QStyledItemDelegate):
         if detail_rect.height():
             y += detail_rect.height()
 
-        card_h = max(y + pad_y, top + pad_y + btn_h + pad_y) - top
+        btn_top = y + 6
+        x = left + width - pad_right
+        for action, text in reversed(specs):
+            bw = self._button_width(fm, text, icon_only)
+            x -= bw
+            buttons[action] = QRect(x, btn_top, bw, self.BTN_H)
+            x -= 6
+        card_h = (btn_top + self.BTN_H + pad_y) - top
         card = QRect(left, top, width, card_h)
         return dict(card=card, check=check, buttons=buttons, chip=chip, text_w=text_w,
                     track_rect=track_rect, track_html=track_html, detail_rect=detail_rect,
                     detail_html=detail_html, title=title, thumb=thumb, base=base, small=small,
-                    bold=bold, height=card_h + 6)
+                    bold=bold, tall=True, icon_only=icon_only, accent=accent_col,
+                    height=card_h + 6)
 
     def _group_metrics(self, item, width, left=0, top=0):
         base = self.view.font()
-        bold = self._bold(base)
+        bold = self._bold(base, 0.5)
         fm = QFontMetrics(base)
-        pad_x, pad_y = 12, 6
+        pad_x, pad_y = 12, 8
         x_right = left + width - pad_x
         merge = QRect()
         badge = QRect()
         badge_text = f"{item['count']} bordereaux"
+        merge_text = "Fusionner le groupe" if width >= 600 else "Fusionner"
         if item["count"] > 1:
-            bw = fm.horizontalAdvance("Fusionner le groupe") + 26
-            merge = QRect(x_right - bw, top + pad_y, bw, 30)
+            bw = fm.horizontalAdvance(merge_text) + 42
+            merge = QRect(x_right - bw, top + pad_y, bw, 32)
             x_right -= bw + 10
-            tw = fm.horizontalAdvance(badge_text)
-            badge = QRect(x_right - tw, top + pad_y + (30 - fm.height()) // 2, tw, fm.height())
-            x_right -= tw + 10
+            tw = fm.horizontalAdvance(badge_text) + 18
+            badge = QRect(x_right - tw, top + pad_y + 4, tw, 22)
+            x_right -= tw + 8
         has_photo = bool(item.get("photo"))
-        thumb = QRect(left + pad_x, top + pad_y, 44, 44) if has_photo else QRect()
-        name_x = left + pad_x + (44 + 10 if has_photo else 0)
+        thumb = QRect(left + pad_x, top + pad_y, 48, 48) if has_photo else QRect()
+        name_x = left + pad_x + (48 + 12 if has_photo else 2)
         name_w = max(80, x_right - name_x - 6)
-        name_y = top + pad_y + (9 if has_photo else 0)
-        height = max(44 if has_photo else 24, 30) + pad_y * 2
-        return dict(merge=merge, badge=badge, badge_text=badge_text, thumb=thumb, name_x=name_x,
-                    name_y=name_y, name_w=name_w, height=height + 2, base=base, bold=bold)
+        name_y = top + pad_y + ((48 - 26) // 2 if has_photo else 0)
+        height = max(48 if has_photo else 26, 32) + pad_y * 2
+        return dict(merge=merge, merge_text=merge_text, badge=badge, badge_text=badge_text,
+                    thumb=thumb, name_x=name_x, name_y=name_y, name_w=name_w, height=height + 2,
+                    base=base, bold=bold)
 
     def _category_metrics(self, item, width, left=0, top=0):
         base = self.view.font()
@@ -315,8 +397,8 @@ class LabelDelegate(QStyledItemDelegate):
         bold = self._bold(base, 1.5)
         fm = QFontMetrics(small)
         hint = "" if self.view.compact else (item.get("hint") or "")
-        pad_top = 8 if item.get("first") else 18
-        line_h = 20
+        pad_top = 8 if item.get("first") else 20
+        line_h = 22
         hint_rect = QRect()
         hint_h = 0
         if hint:
@@ -324,9 +406,15 @@ class LabelDelegate(QStyledItemDelegate):
                                 int(Qt.TextFlag.TextWordWrap), hint)
             hint_h = r.height() + 2
             hint_rect = QRect(left + 2, top + pad_top + line_h, width - 4, hint_h)
+        title_w = QFontMetrics(bold).horizontalAdvance(item.get("title") or "")
+        count_w = QFontMetrics(self._bold(base)).horizontalAdvance(str(item.get("count", 0))) + 20
+        count_rect = QRect(left + 13 + title_w + 9, top + pad_top, count_w, 20)
         height = pad_top + line_h + hint_h + 8
         return dict(height=height, hint_rect=hint_rect, hint=hint, pad_top=pad_top, line_h=line_h,
-                    bold=bold, small=small)
+                    bold=bold, small=small, count_rect=count_rect)
+
+    def _empty_metrics(self, item, width, left=0, top=0):
+        return dict(height=270)
 
     # ----- tailles -----
     def sizeHint(self, option, index):
@@ -341,7 +429,7 @@ class LabelDelegate(QStyledItemDelegate):
             return QSize(w, self._group_metrics(item, w)["height"])
         if kind == "category":
             return QSize(w, self._category_metrics(item, w)["height"])
-        return QSize(w, 140)
+        return QSize(w, 270)
 
     # ----- peinture -----
     def paint(self, painter, option, index):
@@ -361,11 +449,7 @@ class LabelDelegate(QStyledItemDelegate):
             elif kind == "category":
                 self._paint_category(painter, item, rect)
             else:
-                painter.setFont(self.view.font())
-                painter.setPen(QPen(QColor(c["muted"])))
-                painter.drawText(rect.adjusted(20, 20, -20, -20),
-                                 int(Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap),
-                                 item.get("text") or "")
+                self._paint_empty(painter, item, rect)
         painter.restore()
 
     def _paint_thumb(self, painter, rect, url, radius):
@@ -380,13 +464,50 @@ class LabelDelegate(QStyledItemDelegate):
         painter.setBrush(QColor(c["line_soft"]))
         painter.drawRoundedRect(QRectF(rect), radius, radius)
 
+    def _paint_button(self, painter, row, action, btn, hovered, icon_only):
+        c = self.colors
+        danger = action == "delete"
+        icon_name = self._action_icon(row, action)
+        text = "" if icon_only else self._action_text(row, action)
+        if hovered:
+            tint = c["bad"] if danger else c["accent"]
+            border = tint
+            bg = theme._mix(c["card"], tint, 0.10)
+            fg = c["bad"] if danger else c["text"]
+            icon_col = c["bad"] if danger else c["accent"]
+        else:
+            border = c["line"]
+            bg = c["card"]
+            fg = c["muted"] if danger else c["text"]
+            icon_col = c["muted"] if danger else c["text"]
+        painter.setPen(QPen(QColor(border), 1))
+        painter.setBrush(QColor(bg))
+        painter.drawRoundedRect(QRectF(btn).adjusted(0.5, 0.5, -0.5, -0.5), 10, 10)
+        pix = theme.icon_pixmap(icon_name, icon_col, 15)
+        if text:
+            fm = QFontMetrics(painter.font())
+            total_w = 15 + 6 + fm.horizontalAdvance(text)
+            sx = btn.left() + (btn.width() - total_w) / 2
+            painter.drawPixmap(QPointF(sx, btn.top() + (btn.height() - 15) / 2), pix)
+            painter.setPen(QPen(QColor(fg)))
+            painter.drawText(QRect(int(sx + 21), btn.top(), btn.width(), btn.height()),
+                             int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), text)
+        else:
+            painter.drawPixmap(QPointF(btn.left() + (btn.width() - 15) / 2,
+                                       btn.top() + (btn.height() - 15) / 2), pix)
+
     def _paint_row(self, painter, row, rect):
         c = self.colors
         lay = self._row_metrics(row, rect.width(), rect.left(), rect.top())
         card = lay["card"]
         painter.setPen(QPen(QColor(c["line"]), 1))
         painter.setBrush(QColor(c["card"]))
-        painter.drawRoundedRect(QRectF(card).adjusted(0.5, 0.5, -0.5, -0.5), 10, 10)
+        painter.drawRoundedRect(QRectF(card).adjusted(0.5, 0.5, -0.5, -0.5), 12, 12)
+
+        # liseré de catégorie à gauche
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(lay["accent"]))
+        painter.drawRoundedRect(QRectF(card.left() + 5, card.top() + 9, 4, card.height() - 18), 2, 2)
 
         # case à cocher
         chk = lay["check"]
@@ -413,7 +534,7 @@ class LabelDelegate(QStyledItemDelegate):
         # vue compacte : vignette + titre dans la ligne
         if self.view.compact:
             if not lay["thumb"].isNull():
-                self._paint_thumb(painter, lay["thumb"], row.get("photo"), 6)
+                self._paint_thumb(painter, lay["thumb"], row.get("photo"), 7)
             painter.setFont(lay["bold"])
             painter.setPen(QPen(QColor(c["text"])))
             fm = QFontMetrics(lay["bold"])
@@ -429,30 +550,23 @@ class LabelDelegate(QStyledItemDelegate):
         if not lay["chip"].isNull():
             chip = lay["chip"]
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(c["line_soft"]))
-            painter.drawRoundedRect(QRectF(chip), 6, 6)
+            painter.setBrush(QColor(theme._mix(c["card"], c["accent"], 0.10)))
+            painter.drawRoundedRect(QRectF(chip), 10, 10)
             painter.setFont(lay["small"])
             painter.setPen(QPen(QColor(c["muted"])))
             painter.drawText(chip, int(Qt.AlignmentFlag.AlignCenter), str(row.get("account_label")))
 
-        # boutons d'action
-        labels = {"open": "Ouvrir", "tracking": "Suivi",
-                  "sent": "Annuler l'envoi" if row.get("manual_sent_at") else "Marquer envoyé",
-                  "delete": "✕"}
+        # boutons d'action (icône + libellé, ou icône seule en très étroit)
         painter.setFont(lay["base"])
         for action, btn in lay["buttons"].items():
-            hovered = self.hover == ("action", action, row["id"])
-            painter.setPen(QPen(QColor(c["accent"] if hovered else c["line"]), 1))
-            painter.setBrush(QColor(c["card"]))
-            painter.drawRoundedRect(QRectF(btn).adjusted(0.5, 0.5, -0.5, -0.5), 9, 9)
-            painter.setPen(QPen(QColor(c["text"])))
-            painter.drawText(btn, int(Qt.AlignmentFlag.AlignCenter), labels.get(action, action))
+            self._paint_button(painter, row, action, btn,
+                               self.hover == ("action", action, row["id"]), lay["icon_only"])
 
     def _paint_group(self, painter, item, rect):
         c = self.colors
         lay = self._group_metrics(item, rect.width(), rect.left(), rect.top())
         if not lay["thumb"].isNull():
-            self._paint_thumb(painter, lay["thumb"], item.get("photo"), 8)
+            self._paint_thumb(painter, lay["thumb"], item.get("photo"), 10)
         painter.setFont(lay["bold"])
         painter.setPen(QPen(QColor(c["text"])))
         fm = QFontMetrics(lay["bold"])
@@ -460,43 +574,89 @@ class LabelDelegate(QStyledItemDelegate):
         painter.drawText(QRect(lay["name_x"], lay["name_y"], lay["name_w"], 26),
                          int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), name)
         if item["count"] > 1:
+            dark = QColor(c["bg"]).lightness() < 128
+            badge = lay["badge"]
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(theme._mix(c["card"], c["accent"], 0.16 if not dark else 0.24)))
+            painter.drawRoundedRect(QRectF(badge), 11, 11)
             painter.setFont(lay["base"])
             painter.setPen(QPen(QColor(c["muted"])))
-            painter.drawText(lay["badge"], int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
-                             lay["badge_text"])
+            painter.drawText(badge, int(Qt.AlignmentFlag.AlignCenter), lay["badge_text"])
+
             btn = lay["merge"]
             payload = ",".join(item["ids"])
             hovered = self.hover == ("action", "merge", payload)
-            painter.setPen(QPen(QColor(c["accent"] if hovered else c["line"]), 1))
-            painter.setBrush(QColor(c["accent"]))
-            painter.drawRoundedRect(QRectF(btn).adjusted(0.5, 0.5, -0.5, -0.5), 9, 9)
+            fill = theme._mix(c["accent"], "#ffffff" if dark else "#000000", 0.12 if hovered else 0.0)
+            painter.setPen(QPen(QColor(c["accent"]), 1))
+            painter.setBrush(QColor(fill))
+            painter.drawRoundedRect(QRectF(btn).adjusted(0.5, 0.5, -0.5, -0.5), 10, 10)
+            pix = theme.icon_pixmap("layers", c["accent_ink"], 15)
+            painter.setFont(lay["base"])
+            bfm = QFontMetrics(lay["base"])
+            tw = bfm.horizontalAdvance(lay["merge_text"])
+            total = 15 + 6 + tw
+            sx = btn.left() + (btn.width() - total) / 2
+            painter.drawPixmap(QPointF(sx, btn.top() + (btn.height() - 15) / 2), pix)
             painter.setPen(QPen(QColor(c["accent_ink"])))
-            painter.drawText(btn, int(Qt.AlignmentFlag.AlignCenter), "Fusionner le groupe")
+            painter.drawText(QRect(int(sx + 21), btn.top(), btn.width(), btn.height()),
+                             int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), lay["merge_text"])
 
     def _paint_category(self, painter, item, rect):
         c = self.colors
         lay = self._category_metrics(item, rect.width(), rect.left(), rect.top())
         line_y = rect.top() + lay["pad_top"]
+        dark = QColor(c["bg"]).lightness() < 128
+        col = c[theme.CATEGORY_COLORS.get(item["cat"], "cancel")]
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(c[theme.CATEGORY_COLORS.get(item["cat"], "cancel")]))
-        painter.drawRoundedRect(QRectF(rect.left() + 2, line_y + 2, 4, 16), 2, 2)
+        painter.setBrush(QColor(col))
+        painter.drawRoundedRect(QRectF(rect.left() + 2, line_y + 3, 4, 16), 2, 2)
         painter.setFont(lay["bold"])
         fm = QFontMetrics(lay["bold"])
         title = item["title"]
         tw = fm.horizontalAdvance(title)
         painter.setPen(QPen(QColor(c["text"])))
-        painter.drawText(QRect(rect.left() + 12, line_y, tw + 6, lay["line_h"]),
+        painter.drawText(QRect(rect.left() + 13, line_y, tw + 6, lay["line_h"]),
                          int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), title)
+        # pastille de comptage teintée par catégorie
+        cr = lay["count_rect"]
+        pill = QRect(cr.left(), line_y + 1, cr.width(), 20)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(theme._mix(c["card"], col, 0.20 if not dark else 0.30)))
+        painter.drawRoundedRect(QRectF(pill), 10, 10)
         painter.setFont(self._bold(self.view.font()))
-        painter.setPen(QPen(QColor(c["muted"])))
-        painter.drawText(QRect(rect.left() + 12 + tw + 8, line_y, 60, lay["line_h"]),
-                         int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), str(item["count"]))
+        painter.setPen(QPen(QColor(c["text"])))
+        painter.drawText(pill, int(Qt.AlignmentFlag.AlignCenter), str(item["count"]))
         if lay["hint"]:
             painter.setFont(lay["small"])
             painter.setPen(QPen(QColor(c["muted"])))
             painter.drawText(lay["hint_rect"],
                              int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop | Qt.TextFlag.TextWordWrap),
                              lay["hint"])
+
+    def _paint_empty(self, painter, item, rect):
+        c = self.colors
+        cx = rect.center().x()
+        top = rect.top() + 40
+        diameter = 78
+        soft = theme._mix(c["card"], c["accent"], 0.12)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(soft))
+        painter.drawEllipse(QRectF(cx - diameter / 2, top, diameter, diameter))
+        icon_name = item.get("icon") or "inbox"
+        pix = theme.icon_pixmap(icon_name, c["accent"], 38)
+        painter.drawPixmap(QPointF(cx - 19, top + (diameter - 38) / 2), pix)
+        painter.setFont(self._bold(self.view.font(), 3.0))
+        painter.setPen(QPen(QColor(c["text"])))
+        painter.drawText(QRect(int(rect.left() + 20), int(top + diameter + 18),
+                               int(rect.width() - 40), 30),
+                         int(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop),
+                         item.get("title") or "")
+        painter.setFont(self._small(self.view.font()))
+        painter.setPen(QPen(QColor(c["muted"])))
+        body_w = int(min(max(200, rect.width() - 60), 440))
+        painter.drawText(QRect(int(cx - body_w / 2), int(top + diameter + 54), body_w, 48),
+                         int(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop | Qt.TextFlag.TextWordWrap),
+                         item.get("text") or "")
 
     # ----- clics -----
     def hit_test(self, item, rect, pos):
@@ -629,16 +789,22 @@ class LabelsView(QListView):
                        ("article", "transaction", "tracking", "carrier_label", "account_label", "weight"))
         return q in norm_key(hay)
 
-    def _empty_text(self):
+    def _empty_item(self):
+        """État vide illustré : icône, titre, texte d'aide (selon le filtre actif)."""
         if self.query:
-            return "Aucun bordereau ne correspond."
+            return {"type": "empty", "icon": "search", "title": "Aucun résultat",
+                    "text": f"Aucun bordereau ne correspond à « {self.query.strip()} »."}
         if self.category and self.rows:
-            return "Aucun bordereau dans cette catégorie."
+            return {"type": "empty", "icon": "layers", "title": "Rien dans cette catégorie",
+                    "text": "Aucun bordereau dans cette catégorie."}
         if self.rows and self.account:
-            return "Aucun bordereau dans cette boîte pour l'instant."
-        return ("Aucun bordereau pour l'instant.\n"
-                + ("Clique sur « Synchroniser les boîtes mail »." if self.imap_configured
-                   else "Clique sur « Réglages » pour ajouter une boîte mail."))
+            return {"type": "empty", "icon": "inbox", "title": "Rien dans cette boîte",
+                    "text": "Aucun bordereau dans cette boîte pour l'instant."}
+        help_text = ("Clique sur « Synchroniser les boîtes mail » pour récupérer tes bordereaux."
+                     if self.imap_configured
+                     else "Clique sur « Réglages » pour ajouter ta première boîte mail.")
+        return {"type": "empty", "icon": "inbox", "title": "Aucun bordereau pour l'instant",
+                "text": help_text}
 
     @staticmethod
     def _group_by_article(rows):
@@ -670,7 +836,7 @@ class LabelsView(QListView):
                 for r in group_rows:
                     items.append({"type": "row", "row": r})
         if not any_row:
-            items.append({"type": "empty", "text": self._empty_text()})
+            items.append(self._empty_item())
         self._delegate.hover = None
         self._model.reset_items(items)
 

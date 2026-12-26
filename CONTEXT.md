@@ -26,7 +26,7 @@
 | Suivi automatique en fond + réglage | `vinted/autotracking.py` | cycle horaire, `auto_tracking_config_set`, état dans `data/auto_tracking.json` |
 | Fenêtre native | `vinted/ui/main_window.py` | fenêtre, **barre latérale** (`sidebar.py`) + barre supérieure responsive (menu ⋯ en étroit), page Bordereaux (toolbar 2 rangées, chips de catégories cliquables via `flow_layout.py`), tray, instance unique (`data/app.lock`), suivi auto annoncé, synchro auto des mails (`_maybe_auto_sync`), bannière « mise à jour disponible », raccourcis clavier, journal, `run()` |
 | Barre latérale / flux | `vinted/ui/sidebar.py`, `flow_layout.py` | nav teal dégradée (étendue 226 px / icônes 68 px < 1080 px), `FlowLayout` (retour à la ligne des chips) |
-| Liste des bordereaux | `vinted/ui/labels_view.py` | **virtualisée** : `_LabelsModel` (modèle plat catégorie → groupe → ligne) + `LabelDelegate` (peinture QPainter + hit-test des clics : case, boutons, lien, fusion de groupe) ; recherche, tri, compact |
+| Liste des bordereaux | `vinted/ui/labels_view.py` | **virtualisée** : `_LabelsModel` (modèle plat catégorie → groupe → ligne) + `LabelDelegate` (peinture QPainter + hit-test : case, boutons à icônes, lien, fusion de groupe) ; mode ligne (≥ 760 px) ↔ carte 2 étages (< 760 px) ↔ boutons icônes seules (< 520 px) ; liseré de catégorie, pills, états vides illustrés ; filtre catégorie, recherche, tri, compact |
 | Page Ventes & bénéfices | `vinted/ui/sales_page.py` | KPI, période/granularité, tableau éditable, filtres, « À savoir », export CSV |
 | Graphiques natifs | `vinted/ui/charts.py` | `BarChart`, `LineChart`, `DonutChart` (QPainter) |
 | Vignettes photos | `vinted/ui/photos.py` | `PhotoCache` (réseau asynchrone + cache `data/photos/`), `Thumb`, `rounded_pixmap` ; le délégué de la liste et la page Ventes dessinent via le cache |
@@ -141,8 +141,10 @@ powershell -NoProfile -File packaging\build.ps1
   gauche teal dégradée (repliée en icônes < 1080 px), barre supérieure (titre de page + actions
   icônes, menu ⋯ en étroit), toolbar Bordereaux sur 2 rangées, chips de catégories colorées
   cliquables avec retour à la ligne (`FlowLayout`), barre d'état dans la colonne de contenu,
-  fenêtre min 760×560. Reste phases C (liste responsive), D (Ventes responsive), E (dialogues),
-  F (recette/release v3.5).
+  fenêtre min 760×560. Phase C faite : liste des bordereaux responsive et moderne (cartes 2
+  étages en étroit, boutons à icônes, corbeille, liseré de catégorie, pills, compteurs en
+  pastilles, états vides illustrés). Reste phases D (Ventes responsive), E (dialogues +
+  micro-interactions), F (recette/release v3.5).
 - **v3.4 : contrôles modernisés** — boutons (arrondis, survol/appui/focus, primaires avec
   variantes clair/sombre), listes déroulantes et compteurs avec chevrons dessinés et popup
   stylée, cases à cocher personnalisées (QSS + délégué de la liste des bordereaux), champs
