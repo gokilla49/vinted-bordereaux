@@ -140,7 +140,9 @@ powershell -NoProfile -File packaging\build.ps1
   versionnée `tests/` (21 tests pytest) + GitHub Action `Tests` sur windows-latest**.
   Détail des tests : noyau (`test_data.py`), DPAPI (`test_secrets.py`), synchro auto
   (`test_autosync.py`), mises à jour (`test_updates.py`), interface Qt hors écran
-  (`test_ui.py`), lancement réel CLI + smoke (`test_smoke.py`).
+  (`test_ui.py`), lancement réel CLI + smoke (`test_smoke.py`). CI vérifiée verte sur
+  `windows-latest` (21 passed) : https://github.com/gokilla49/vinted-bordereaux/actions/runs/51992483606
+  — le jeton `gh` a le scope `workflow` (nécessaire pour pousser `.github/workflows/`).
   l'ancienne interface web (Flask, HTML/JS, pywebview, pystray) et `vinted/desktop.py` ont été
   supprimés après parité complète.
 - Fait : réglages complets (boîtes multiples, suivi auto, redémarrage), page Ventes complète
