@@ -54,10 +54,15 @@ Règle : une phase terminée = tests réels + `CONTEXT.md` à jour + commit + pu
       sans toucher au reste (`autotracking.auto_tracking_config_set`)
 
 ## Phase 5 — Comportement Windows natif
-- [ ] `QSystemTrayIcon` (Ouvrir / Vérifier les suivis / Quitter), croix → zone de notification
-- [ ] Instance unique (`QLocalServer`)
-- [ ] Suivi automatique lancé dans le natif + rafraîchissement UI + annonce des changements
-- [ ] Journalisation `data/app.log`, icône d'application
+- [x] `QSystemTrayIcon` (Ouvrir / Vérifier les suivis / Quitter), croix → zone de notification
+      (notification une seule fois), `VINTED_NO_TRAY=1` pour les tests
+- [x] Instance unique : verrou `QLockFile` dans `data/app.lock` (fait foi sous Windows) +
+      canal `QLocalServer` pour réafficher la fenêtre de l'instance existante
+- [x] Suivi automatique lancé dans le natif (`auto_tracking_*` + `ensure_tracking_fresh`),
+      rafraîchissement UI toutes les 30 s, annonce des colis partis / états changés (barre
+      d'état + notification tray)
+- [x] Journalisation `data/app.log` (démarrage, erreurs non gérées), icône d'application
+      (fenêtre + tray + AppUserModelID)
 
 ## Phase 6 — Décommissionner le web
 - [ ] `app.py` : routes Flask supprimées, point d'entrée CLI mince

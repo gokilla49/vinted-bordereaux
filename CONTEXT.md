@@ -97,4 +97,7 @@ powershell -NoProfile -File packaging\build.ps1
   uniquement** (l'ancienne page web comptait aussi les ventes en attente). Phase 4 faite :
   réglages complets (état des boîtes, boîte active, dossiers après test, aide mot de passe,
   suppression confirmée, « Tout oublier », suivi auto activable/intervalle, « Redémarrer
-  l'application »). L'ancienne UI web reste jusqu'à la phase 6.
+  l'application »). Phase 5 faite : tray Qt (croix → zone de notification), instance unique
+  (`data/app.lock` + canal `QLocalServer`), suivi automatique réellement lancé dans le natif
+  avec annonce des changements, journal `data/app.log`, icône. L'ancienne UI web reste
+  jusqu'à la phase 6.

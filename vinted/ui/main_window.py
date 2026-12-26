@@ -2,17 +2,26 @@
 
 Deux pages (bordereaux, ventes), réglages des boîtes mail, synchronisation en tâche de fond.
 Aucun serveur HTTP : la fenêtre lit et écrit directement dans `data/vinted.db`.
+Comportement Windows : instance unique, icône de zone de notification (la croix réduit
+l'application dans le tray), suivi automatique des colis annoncé dans l'interface, journal
+des erreurs dans `data/app.log`.
 """
+import hashlib
 import os
 import sys
+import threading
+import time
+from datetime import datetime
 
-from PySide6.QtCore import QSettings, QSize, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtCore import (QCoreApplication, QLockFile, QSettings, QSize, Qt, QThread, QTimer,
+                            QUrl, Signal)
 from PySide6.QtGui import QDesktopServices, QIcon
+from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel,
-                               QLineEdit, QMainWindow, QPushButton, QStackedWidget, QVBoxLayout,
-                               QWidget)
+                               QLineEdit, QMainWindow, QMenu, QPushButton, QStackedWidget,
+                               QSystemTrayIcon, QVBoxLayout, QWidget)
 
-from vinted import accounts, sales, services, tracking
+from vinted import accounts, autotracking, sales, services, tracking
 from vinted.storage import STATIC, db_load, db_save
 from vinted.ui import theme
 from vinted.ui.actions import import_eml as actions_import
@@ -107,6 +116,10 @@ class MainWindow(QMainWindow):
         self._sync_worker = None
         self._tracking_worker = None
         self.settings = QSettings()
+        self._tray = None             # QSystemTrayIcon fourni par run() (None en test)
+        self._tray_notified = False
+        self._force_quit = False
+        self._seen_auto_key = self._auto_key()
 
         central = QWidget()
         self.setCentralWidget(central)
@@ -141,6 +154,12 @@ class MainWindow(QMainWindow):
         self._show_page(0)  # onglet actif mis en avant dès le démarrage
         self.refresh()
         self._load_settings()
+
+        # le suivi automatique tourne dans un fil de fond : on regarde s'il a bougé toutes les 30 s
+        self.tracking_timer = QTimer(self)
+        self.tracking_timer.setInterval(30_000)
+        self.tracking_timer.timeout.connect(self._poll_auto_tracking)
+        self.tracking_timer.start()
 
     # ---------- construction ----------
     def _header(self):
@@ -411,9 +430,86 @@ class MainWindow(QMainWindow):
         self.settings.setValue("ui/geometry", self.saveGeometry())
         self.settings.setValue("ui/window_state", self.saveState())
 
+    # ---------- zone de notification / fermeture ----------
+    def show_from_tray(self):
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
+
+    def request_quit(self):
+        """Quitter pour de bon (menu de l'icône de notification ou redémarrage)."""
+        self._force_quit = True
+        self.close()
+        app = QApplication.instance()
+        if app is not None:
+            QTimer.singleShot(0, app.quit)
+
     def closeEvent(self, event):
         self._save_settings()
+        if not self._force_quit and self._tray is not None:
+            # la croix ne quitte pas : l'application continue dans la zone de notification
+            event.ignore()
+            self.hide()
+            if not self._tray_notified:
+                self._tray_notified = True
+                try:
+                    self._tray.showMessage(
+                        APP_TITLE,
+                        "L'application continue dans la zone de notification.\n"
+                        "Clic droit sur l'icône pour rouvrir ou quitter.",
+                        QSystemTrayIcon.MessageIcon.Information, 5000)
+                except Exception:
+                    pass
+            return
         super().closeEvent(event)
+
+    # ---------- suivi automatique en arrière-plan ----------
+    @staticmethod
+    def _auto_key():
+        state = autotracking.AUTO_TRACKING
+        changes = autotracking.tracking_changes(state.get("last_result"))
+        shipped = tuple(changes.get("shipped") or [])
+        states = tuple((c.get("id"), c.get("to")) for c in (changes.get("states") or []))
+        return (state.get("last_check"), shipped, states)
+
+    def _poll_auto_tracking(self):
+        """Annonce ce que le suivi automatique vient de détecter (colis partis, états changés)."""
+        key = self._auto_key()
+        if key == self._seen_auto_key:
+            return
+        self._seen_auto_key = key
+        changes = autotracking.tracking_changes(autotracking.AUTO_TRACKING.get("last_result"))
+        shipped = changes.get("shipped") or []
+        states = changes.get("states") or []
+        if not shipped and not states:
+            return
+        try:
+            labels = db_load()["labels"]
+        except Exception:
+            labels = {}
+
+        def name(label_id):
+            return (labels.get(label_id) or {}).get("article") or label_id
+
+        parts = []
+        if shipped:
+            parts.append(f"colis parti{'s' if len(shipped) > 1 else ''} : "
+                         + ", ".join(name(i) for i in shipped))
+        if states:
+            def state_name(change):
+                to = change.get("to")
+                label = tracking.TRACKING_STATE_LABELS.get(to, to) if to else ""
+                return f"{name(change.get('id'))} ({label})"
+            parts.append("suivi mis à jour : " + ", ".join(state_name(c) for c in states))
+        message = "Vérification automatique des suivis — " + " ; ".join(parts) + "."
+        self.refresh()  # remet la barre d'état à jour : on annonce donc après
+        self._reload_sales_if_visible()
+        self.status.showMessage(message, 15000)
+        if self._tray is not None:
+            try:
+                self._tray.showMessage(APP_TITLE, message, QSystemTrayIcon.MessageIcon.Information, 8000)
+            except Exception:
+                pass
 
     # ---------- glisser-déposer de .eml ----------
     def dragEnterEvent(self, event):
@@ -440,8 +536,124 @@ def app_icon():
     return None
 
 
+# ---------- instance unique, journal ----------
+def instance_name():
+    """Nom du canal d'instance unique : un par dossier de données (VINTED_DATA)."""
+    from vinted.storage import DATA
+    digest = hashlib.sha1(str(DATA.resolve()).lower().encode("utf-8")).hexdigest()[:12]
+    return f"vinted-bordereaux-{digest}"
+
+
+def notify_primary(name=None, timeout=800):
+    """Demande à l'instance déjà ouverte de réafficher sa fenêtre. Vrai si elle a répondu."""
+    sock = QLocalSocket()
+    sock.connectToServer(name or instance_name())
+    if not sock.waitForConnected(timeout):
+        return False
+    sock.write(b"show\n")
+    sock.flush()
+    # laisse partir les octets (et tourner la boucle si l'instance principale est dans ce processus)
+    deadline = time.monotonic() + max(0.2, timeout / 1000.0)
+    while sock.bytesToWrite() > 0 and time.monotonic() < deadline:
+        sock.waitForBytesWritten(50)
+        QCoreApplication.processEvents()
+    sock.disconnectFromServer()
+    return True
+
+
+def acquire_instance():
+    """Réserve l'instance unique.
+
+    Renvoie (serveur, verrou, True) pour la première instance ; (None, None, False) si une
+    autre instance tourne déjà (elle est alors réaffichée par notify_primary).
+    Le verrou (`data/app.lock`) fait foi : sous Windows, Qt autorise plusieurs serveurs à
+    écouter le même nom de canal, le fichier verrouillé est donc la vraie garantie.
+    """
+    from vinted.storage import DATA
+    name = instance_name()
+    try:
+        DATA.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        pass
+    lock = QLockFile(str(DATA / "app.lock"))
+    if not lock.tryLock(150):
+        notify_primary(name)
+        return None, None, False
+    server = QLocalServer()
+    if not server.listen(name):
+        QLocalServer.removeServer(name)  # canal orphelin d'un processus tué
+        if not server.listen(name):
+            lock.unlock()
+            return None, None, False
+    return server, lock, True
+
+
+def serve_pending(server, on_show):
+    """Lit les demandes entrantes du canal d'instance unique (appelé sur newConnection).
+
+    Lecture non bloquante et pilotée par événements : la donnée peut arriver après
+    l'acceptation de la connexion (notamment quand le client est dans le même processus).
+    """
+    while server.hasPendingConnections():
+        sock = server.nextPendingConnection()
+        if sock is None:
+            continue
+        sock._vinted_buf = b""
+
+        def _read(s=sock):
+            s._vinted_buf += bytes(s.readAll())
+            if b"show" in s._vinted_buf:
+                s._vinted_buf = b""
+                on_show()
+                s.disconnectFromServer()
+
+        sock.readyRead.connect(_read)
+        sock.disconnected.connect(sock.deleteLater)
+        if sock.bytesAvailable():
+            _read()
+
+
+def log_line(text):
+    """Ajoute une ligne horodatée au journal data/app.log (jamais bloquant)."""
+    try:
+        from vinted.storage import LOG_FILE
+        LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
+        with open(LOG_FILE, "a", encoding="utf-8") as f:
+            f.write(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] {text}\n")
+    except OSError:
+        pass
+
+
+def _log_exception(exc_type, exc, tb):
+    """Journalise les erreurs non gérées dans data/app.log avant l'affichage habituel."""
+    try:
+        import traceback
+        from vinted.storage import LOG_FILE
+        LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
+        with open(LOG_FILE, "a", encoding="utf-8") as f:
+            f.write(f"\n[{datetime.now():%Y-%m-%d %H:%M:%S}] ERREUR NON GÉRÉE\n")
+            traceback.print_exception(exc_type, exc, tb, file=f)
+    except Exception:
+        pass
+    sys.__excepthook__(exc_type, exc, tb)
+
+
 def run(argv=None):
     """Lance la fenêtre native. Renvoie le code de sortie."""
+    if os.name == "nt":
+        try:  # icône et regroupement corrects dans la barre des tâches Windows
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
+                "BordereauxVentes.BordereauxVentes")
+        except Exception:
+            pass
+
+    # instance unique : une deuxième ouverture réaffiche la fenêtre existante
+    server, lock, primary = acquire_instance()
+    if not primary:
+        return 0
+
+    sys.excepthook = _log_exception
     app = QApplication.instance() or QApplication(argv or sys.argv)
     app.setApplicationName(APP_TITLE)
     app.setOrganizationName("BordereauxVentes")
@@ -449,20 +661,63 @@ def run(argv=None):
     if icon is not None:
         app.setWindowIcon(icon)
     theme.apply(app)
+
+    # suivi automatique des colis : un passage au démarrage puis toutes les « interval_min »
+    autotracking.auto_tracking_config_load()
+    autotracking.auto_tracking_state_load()
+    autotracking.auto_tracking_start()
+    threading.Thread(target=autotracking.ensure_tracking_fresh, name="suivi-demarrage",
+                     daemon=True).start()
+
     win = MainWindow()
     if icon is not None:
         win.setWindowIcon(icon)
+
+    def _on_show_request():
+        QTimer.singleShot(0, win.show_from_tray)
+
+    server.newConnection.connect(lambda: serve_pending(server, _on_show_request))
+
+    # icône de la zone de notification (absente en environnement de test « offscreen »)
+    tray = None
+    if os.environ.get("VINTED_NO_TRAY") != "1" and QSystemTrayIcon.isSystemTrayAvailable():
+        tray = QSystemTrayIcon(icon if icon is not None else app.windowIcon(), win)
+        tray.setToolTip(APP_TITLE)
+        menu = QMenu(win)
+        act_open = menu.addAction("Ouvrir")
+        act_open.triggered.connect(win.show_from_tray)
+        menu.setDefaultAction(act_open)
+        act_check = menu.addAction("Vérifier les suivis")
+        act_check.triggered.connect(win.check_tracking)
+        menu.addSeparator()
+        act_quit = menu.addAction("Quitter")
+        act_quit.triggered.connect(win.request_quit)
+        tray.setContextMenu(menu)
+        tray.activated.connect(lambda reason: win.show_from_tray()
+                               if reason in (QSystemTrayIcon.ActivationReason.Trigger,
+                                             QSystemTrayIcon.ActivationReason.DoubleClick) else None)
+        win._tray = tray
+        win._tray_menu = menu  # garde une référence (sinon ramassé par le ramasse-miettes)
+        tray.show()
+
     win.show()
+    log_line(f"Démarrage {APP_TITLE} (pid {os.getpid()})")
 
     smoke = os.environ.get("VINTED_SMOKE_SECONDS")
     if smoke:
         QTimer.singleShot(int(float(smoke) * 1000), app.quit)
 
     code = app.exec()
+    if tray is not None:
+        tray.hide()
+    server.close()
+    if lock is not None:
+        lock.unlock()
     if app.property("vinted_restart"):
         # « Redémarrer l'application » : la boucle est terminée, on relance un processus propre
         from vinted.ui.actions import launch_new_instance
         ok, message = launch_new_instance()
+        log_line(message)
         if not ok:
             print(message, file=sys.stderr)
             return 1
