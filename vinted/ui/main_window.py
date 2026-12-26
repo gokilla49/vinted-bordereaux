@@ -15,7 +15,7 @@ from datetime import datetime
 
 from PySide6.QtCore import (QCoreApplication, QLockFile, QSettings, QSize, Qt, QThread, QTimer,
                             QUrl, Signal)
-from PySide6.QtGui import QDesktopServices, QIcon
+from PySide6.QtGui import QDesktopServices, QIcon, QKeySequence, QShortcut
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel,
                                QLineEdit, QMainWindow, QMenu, QPushButton, QStackedWidget,
@@ -160,6 +160,7 @@ class MainWindow(QMainWindow):
         self.tracking_timer.setInterval(30_000)
         self.tracking_timer.timeout.connect(self._poll_auto_tracking)
         self.tracking_timer.start()
+        self._add_shortcuts()
 
     # ---------- construction ----------
     def _header(self):
@@ -341,9 +342,9 @@ class MainWindow(QMainWindow):
     def _on_synced(self, result):
         self.sync_btn.setEnabled(True)
         self.sync_btn.setText("Synchroniser les boîtes mail")
-        self.status.showMessage(result.get("message") or "Synchronisation terminée.")
-        self.refresh()
+        self.refresh()  # remet la barre d'état à jour : le résumé de synchro s'affiche après
         self._reload_sales_if_visible()
+        self.status.showMessage(result.get("message") or "Synchronisation terminée.", 15000)
 
     def _update_merge(self, count):
         self.merge_btn.setText(f"Fusionner ({count})" if count else "Fusionner")
@@ -406,9 +407,9 @@ class MainWindow(QMainWindow):
 
     def _import_paths(self, paths):
         ok, message = actions_import(paths)
-        self.status.showMessage(message if ok else "Import impossible.")
         self.refresh()
         self._reload_sales_if_visible()
+        self.status.showMessage(message if ok else "Import impossible.", 15000)
 
     # ---------- préférences (tri, vue compacte, géométrie) ----------
     def _load_settings(self):
@@ -429,6 +430,26 @@ class MainWindow(QMainWindow):
         self.settings.setValue("ui/compact", self.compact_btn.isChecked())
         self.settings.setValue("ui/geometry", self.saveGeometry())
         self.settings.setValue("ui/window_state", self.saveState())
+
+    # ---------- raccourcis clavier ----------
+    def _add_shortcuts(self):
+        self._shortcuts = []
+        for seq, slot in (("F5", self.sync), ("Ctrl+F", self._focus_search),
+                          ("Escape", self._clear_search), ("Ctrl+Q", self.request_quit)):
+            sc = QShortcut(QKeySequence(seq), self)
+            sc.activated.connect(slot)
+            self._shortcuts.append(sc)
+
+    def _focus_search(self):
+        if self.stack.currentIndex() != 0:
+            self._show_page(0)
+        self.search.setFocus()
+        self.search.selectAll()
+
+    def _clear_search(self):
+        # Échap n'efface la recherche que sur la page Bordereaux (pas pendant l'édition d'une vente)
+        if self.stack.currentIndex() == 0 and self.search.text():
+            self.search.clear()
 
     # ---------- zone de notification / fermeture ----------
     def show_from_tray(self):
@@ -696,6 +717,7 @@ def run(argv=None):
         tray.activated.connect(lambda reason: win.show_from_tray()
                                if reason in (QSystemTrayIcon.ActivationReason.Trigger,
                                              QSystemTrayIcon.ActivationReason.DoubleClick) else None)
+        tray.messageClicked.connect(win.show_from_tray)  # clic sur une notification → ouvrir la fenêtre
         win._tray = tray
         win._tray_menu = menu  # garde une référence (sinon ramassé par le ramasse-miettes)
         tray.show()

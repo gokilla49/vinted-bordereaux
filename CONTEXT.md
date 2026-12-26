@@ -20,11 +20,11 @@
 | Ventes, statuts, catégories | `vinted/sales.py` | `LAB_*`, `STATUS_*`, `label_categories`, `sale_statuses`, `label_dt` |
 | Transporteurs, suivi de colis | `vinted/tracking.py` | `CARRIERS`, laposte/Vinted Go, `tracking_refresh` |
 | Suivi automatique en fond + réglage | `vinted/autotracking.py` | cycle horaire, `auto_tracking_config_set`, état dans `data/auto_tracking.json` |
-| Fenêtre native | `vinted/ui/main_window.py` | fenêtre, onglets, tray, instance unique (`data/app.lock`), suivi auto annoncé, journal, `run()` |
-| Liste des bordereaux | `vinted/ui/labels_view.py` | catégories, groupes, recherche, tri, chips, preuves d'envoi, fusion de groupe |
+| Fenêtre native | `vinted/ui/main_window.py` | fenêtre, onglets, tray, instance unique (`data/app.lock`), suivi auto annoncé, raccourcis clavier, journal, `run()` |
+| Liste des bordereaux | `vinted/ui/labels_view.py` | **virtualisée** : `_LabelsModel` (modèle plat catégorie → groupe → ligne) + `LabelDelegate` (peinture QPainter + hit-test des clics : case, boutons, lien, fusion de groupe) ; recherche, tri, compact |
 | Page Ventes & bénéfices | `vinted/ui/sales_page.py` | KPI, période/granularité, tableau éditable, filtres, « À savoir », export CSV |
 | Graphiques natifs | `vinted/ui/charts.py` | `BarChart`, `LineChart`, `DonutChart` (QPainter) |
-| Vignettes photos | `vinted/ui/photos.py` | `PhotoCache` (réseau asynchrone + cache `data/photos/`), `Thumb`, `rounded_pixmap` |
+| Vignettes photos | `vinted/ui/photos.py` | `PhotoCache` (réseau asynchrone + cache `data/photos/`), `Thumb`, `rounded_pixmap` ; le délégué de la liste et la page Ventes dessinent via le cache |
 | Dialogues | `vinted/ui/settings_dialog.py`, `tracking_dialog.py` | réglages (boîtes, suivi auto, redémarrage), suivi d'un colis |
 | Synchro IMAP, actions | `vinted/ui/sync.py`, `actions.py` | `sync_all`, marquer envoyé, suivi, suppression, fusion PDF, import `.eml`, relance |
 | Thème | `vinted/ui/theme.py` | palettes clair/sombre, feuille de style globale |
@@ -38,13 +38,19 @@
     globale des suivis, import `.eml` (bouton + glisser-déposer), préférences `QSettings`
     (tri, vue compacte, géométrie).
   - **Comportement Windows** : `QSystemTrayIcon` (Ouvrir / Vérifier les suivis / Quitter) ; la
-    croix masque la fenêtre dans la zone de notification (notification une seule fois) ;
+    croix masque la fenêtre dans la zone de notification (notification une seule fois) ; un
+    clic sur une notification rouvre la fenêtre (`messageClicked`) ;
     instance unique par dossier de données (`QLockFile` sur `data/app.lock` + canal
     `QLocalServer` pour réafficher la fenêtre) ; `VINTED_NO_TRAY=1` et `VINTED_SMOKE_SECONDS`
     pour les tests ; erreurs non gérées et démarrage journalisés dans `data/app.log`.
+  - **Raccourcis clavier** : F5 synchroniser, Ctrl+F recherche (bascule sur Bordereaux),
+    Échap effacer la recherche (page Bordereaux seulement), Ctrl+Q quitter pour de bon.
   - **Suivi automatique** : `auto_tracking_config_load/state_load/start` +
     `ensure_tracking_fresh` au démarrage dans un fil de fond ; l'UI regarde toutes les 30 s
     (`_poll_auto_tracking`) et annonce colis partis / états changés (barre d'état + tray).
+  - **Liste des bordereaux virtualisée** : `QListView` + modèle plat (éléments `category`,
+    `group`, `row`, `empty`) + délégué qui peint et teste les clics ; `set_query`/`set_sort`/
+    `set_rows` ne reconstruisent qu'une liste Python (ms), aucun widget par ligne.
 - **Page Bordereaux** : 6 catégories (`A_ENVOYER_URGENT` < 48 h, `A_ENVOYER`, `EN_TRANSIT`,
   `LIVRE`, `TERMINE`, `ANNULE`) ; preuve d'envoi : marquage manuel > suivi transporteur >
   échéance dépassée. Chips « expiré / bientôt », lien de suivi cliquable, fusion par groupe
@@ -94,13 +100,15 @@ powershell -NoProfile -File packaging\build.ps1
 - Le dossier de travail NAS peut être lent : les builds (`dist/`, `build/`) restent hors git.
 
 ## 6. État
-- **v3.1 : application 100 % native** — l'ancienne interface web (Flask, HTML/JS, pywebview,
-  pystray) et `vinted/desktop.py` ont été supprimés après parité complète (plan et cases :
-  `PLAN_NATIF.md`).
+- **v3.1 : application 100 % native, plan complet (phases 0 à 7, voir `PLAN_NATIF.md`)** —
+  l'ancienne interface web (Flask, HTML/JS, pywebview, pystray) et `vinted/desktop.py` ont été
+  supprimés après parité complète.
 - Fait : réglages complets (boîtes multiples, suivi auto, redémarrage), page Ventes complète
   (9 KPI, 5 graphiques QPainter, « À savoir », top 5, tableau éditable, CSV), tray + instance
-  unique + suivi auto annoncé + journal, base SQLite, vignettes en cache.
+  unique + suivi auto annoncé + journal, base SQLite, vignettes en cache, **liste des
+  bordereaux virtualisée** (400 bordereaux : reconstruction ~2–6 ms, recherche ~2–4 ms),
+  raccourcis clavier, thème sombre vérifié (Bordereaux, Ventes, Réglages).
 - Corrections notables : imports manquants réparés dans `autotracking.py` (`db_load`/`db_save`)
-  et `sales.py` (`parsedate_to_datetime`), preset iCloud, coûts nullables.
-- À faire : Release GitHub avec l'installeur 3.1, phase 7 optionnelle de `PLAN_NATIF.md`
-  (liste virtualisée si >300 bordereaux, raccourcis clavier, notifications Windows).
+  et `sales.py` (`parsedate_to_datetime`), preset iCloud, coûts nullables, résumé de synchro
+  qui n'est plus écrasé par la barre d'état.
+- À faire : Release GitHub avec l'installeur 3.1.

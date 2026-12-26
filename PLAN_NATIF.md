@@ -4,8 +4,8 @@ Objectif : l'application native (`python app.py`) couvre 100 % des fonctions de 
 interface web, avec le comportement Windows attendu (zone de notification, instance unique,
 suivi automatique), puis supprimer Flask, pywebview et les fichiers `static/*.html|js|css`.
 
-**Statut : phases 0 à 6 terminées (v3.1, application 100 % native).** Reste la phase 7
-(optionnelle : confort et performances).
+**Statut : phases 0 à 7 terminées (v3.1, application 100 % native).** Il ne reste que la
+release GitHub 3.1 (hors plan, voir `CONTEXT.md`).
 
 Décisions actées :
 - l'ancienne interface web (`--ui web`) reste disponible jusqu'à la phase 6, puis est supprimée ;
@@ -79,6 +79,19 @@ Règle : une phase terminée = tests réels + `CONTEXT.md` à jour + commit + pu
       exit 0, journal `data/app.log`), installation silencieuse + exe installé + désinstallation
       testés (données utilisateur conservées, `data/` absent du paquet)
 
-## Phase 7 (optionnel) — Confort
-- [ ] Liste des bordereaux : `QListView` + délégué (ou reconstruction partielle) si >300 lignes
-- [ ] Raccourcis clavier, notifications Windows des colis partis, cache photos, thème sombre
+## Phase 7 — Confort et performances
+- [x] Liste des bordereaux **virtualisée** : `QListView` + `_LabelsModel` + `LabelDelegate`
+      (peinture QPainter, clics par hit-test : case à cocher, boutons Ouvrir / Suivi /
+      Marquer envoyé / ✕, lien de suivi cliquable, « Fusionner le groupe ») — plus aucun widget
+      par ligne. Mesuré au test avec 400 bordereaux (804 éléments plats) : reconstruction
+      ~2–6 ms, recherche ~2–13 ms (contre une reconstruction complète de widgets auparavant).
+- [x] Raccourcis clavier : **F5** synchroniser, **Ctrl+F** aller à la recherche (bascule sur
+      Bordereaux), **Échap** effacer la recherche, **Ctrl+Q** quitter pour de bon
+- [x] Clic sur une notification Windows (colis parti) → rouvre la fenêtre
+      (`tray.messageClicked`) ; les notifications elles-mêmes datent de la phase 5
+- [x] Cache photos : déjà en place (phase 2, `vinted/ui/photos.py`)
+- [x] Thème sombre vérifié visuellement (rendus hors écran `VINTED_THEME=dark`) : Bordereaux,
+      Ventes (KPI, 5 graphiques, À savoir, tableau) et Réglages — contrastes corrects, aucune
+      couleur codée en dur à corriger
+- [x] Correctif trouvé par les tests : le résumé de synchronisation / d'import `.eml` n'était
+      plus écrasé par le rafraîchissement de la barre d'état

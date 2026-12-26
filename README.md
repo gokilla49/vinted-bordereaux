@@ -23,8 +23,11 @@ notification** (icône près de l'horloge) pour surveiller les colis. Clic droit
 *Ouvrir*, *Vérifier les suivis*, *Quitter*. Désinstallation : Paramètres → Applications.
 
 L'application est en **instance unique** : si elle est déjà ouverte (ou cachée dans la zone de
-notification), la relancer réaffiche simplement sa fenêtre. Les erreurs sont journalisées dans
-`data/app.log`.
+notification), la relancer réaffiche simplement sa fenêtre. Un clic sur une notification de
+colis parti rouvre aussi la fenêtre. Les erreurs sont journalisées dans `data/app.log`.
+
+**Raccourcis clavier** : `F5` synchroniser · `Ctrl+F` aller à la recherche (page Bordereaux) ·
+`Échap` effacer la recherche · `Ctrl+Q` quitter pour de bon.
 
 ## Lancer depuis les sources (développement)
 
