@@ -111,4 +111,9 @@ powershell -NoProfile -File packaging\build.ps1
 - Corrections notables : imports manquants réparés dans `autotracking.py` (`db_load`/`db_save`)
   et `sales.py` (`parsedate_to_datetime`), preset iCloud, coûts nullables, résumé de synchro
   qui n'est plus écrasé par la barre d'état.
-- À faire : Release GitHub avec l'installeur 3.1.
+- **Release GitHub v3.1 publiée** (26/12/2026, « Latest ») :
+  https://github.com/gokilla49/vinted-bordereaux/releases/tag/v3.1 — asset
+  `BordereauxVentes-Setup-3.1.exe` (56 366 189 octets, SHA-256
+  `438BB69B601488BD5918A8CCB3BADF36BAB19B4CED543B7352E56D34C18FC312`), tag `v3.1` sur le commit
+  `4038b2f`. Seule chose à refaire pour une prochaine version : `build.ps1` puis
+  `gh release create vX.Y <setup.exe>#<setup.exe> --target <commit> --notes-file ... --latest`.
