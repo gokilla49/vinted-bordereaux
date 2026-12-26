@@ -6,8 +6,11 @@ l'import) : les tests ne touchent jamais au vrai dossier `data/` du projet.
 import atexit
 import os
 import shutil
+import sqlite3
 import sys
 import tempfile
+import time
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -37,6 +40,35 @@ def qapp():
     yield app
 
 
+def _wipe_data_dir(storage):
+    """Supprime le dossier data/ ; sous Windows un verrou passager (antivirus, indexeur) peut
+    faire échouer rmtree en silence : on réessaie puis on vide la base elle-même en dernier
+    recours pour garantir des données neuves d'un test à l'autre."""
+    for _ in range(20):
+        shutil.rmtree(storage.DATA, ignore_errors=True)
+        if not storage.DATA.exists():
+            return
+        time.sleep(0.05)
+    db_file = getattr(storage, "DB_FILE", None)
+    if db_file is not None and Path(db_file).exists():
+        try:
+            with closing(sqlite3.connect(str(db_file), timeout=5)) as conn:
+                for table in ("records", "meta"):
+                    try:
+                        conn.execute(f"DELETE FROM {table}")
+                    except sqlite3.Error:
+                        pass
+                conn.commit()
+        except sqlite3.Error:
+            pass
+    for leftover in storage.DATA.rglob("*"):
+        if leftover.is_file():
+            try:
+                leftover.unlink()
+            except OSError:
+                pass
+
+
 @pytest.fixture(autouse=True)
 def clean_data(qapp):
     """Pour chaque test : dossier data/ neuf, réglages et états remis à zéro."""
@@ -45,7 +77,7 @@ def clean_data(qapp):
     from vinted import autosync, autotracking, storage
     from vinted.ui import photos
 
-    shutil.rmtree(storage.DATA, ignore_errors=True)
+    _wipe_data_dir(storage)
     storage.DATA.mkdir(parents=True, exist_ok=True)
     autotracking.AUTO_TRACKING.update({"enabled": True, "interval_min": 60, "last_check": None,
                                        "last_result": None, "last_error": None})
@@ -57,4 +89,4 @@ def clean_data(qapp):
     yield
     qapp.processEvents()
     QSettings().clear()
-    shutil.rmtree(storage.DATA, ignore_errors=True)
+    _wipe_data_dir(storage)
