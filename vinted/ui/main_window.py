@@ -344,7 +344,7 @@ class MainWindow(QMainWindow):
 
         self.account_box = QComboBox()
         self.account_box.setToolTip("Filtrer par boîte mail")
-        self.account_box.setMinimumWidth(180)
+        self.account_box.setMinimumWidth(196)
         row1.addWidget(self.account_box, 2)
 
         self.sort = QComboBox()
