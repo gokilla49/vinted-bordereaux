@@ -151,7 +151,8 @@ class SalesPage(QWidget):
                 "article": s.get("article") or "",
                 "sold_at": (s.get("sold_at") or "")[:10],
                 "price": float(s.get("price") or 0),
-                "costs": [float(s.get(k) or 0) for k in COST_FIELDS],
+                # None = coût non saisi (affiché vide) ; 0 = coût explicitement nul
+                "costs": [None if s.get(k) is None else float(s.get(k)) for k in COST_FIELDS],
                 "status": st.get("status", "attente"),
                 "status_label": statut_fr.get(st.get("status"), "En attente"),
             })
@@ -165,7 +166,7 @@ class SalesPage(QWidget):
         self.table.setRowCount(len(self.rows))
         for i, r in enumerate(self.rows):
             cells = [r["article"], r["sold_at"], f"{r['price']:.2f} €",
-                     *[f"{c:.2f}" if c else "" for c in r["costs"]],
+                     *["" if c is None else f"{c:.2f}" for c in r["costs"]],
                      "", r["status_label"]]
             for col, text in enumerate(cells):
                 item = QTableWidgetItem(text)
@@ -181,7 +182,7 @@ class SalesPage(QWidget):
 
     def _profit_cell(self, i):
         r = self.rows[i]
-        profit = r["price"] - sum(r["costs"])
+        profit = r["price"] - sum(c or 0.0 for c in r["costs"])
         item = self.table.item(i, 6)
         if item is None:
             item = QTableWidgetItem()
@@ -193,14 +194,25 @@ class SalesPage(QWidget):
         if self._loading or item.column() not in (3, 4, 5):
             return
         r = self.rows[item.row()]
-        raw = (item.text() or "0").replace(",", ".").replace("€", "").strip()
-        try:
-            value = max(0.0, float(raw or 0))
-        except ValueError:
-            value = 0.0
-        r["costs"][item.column() - 3] = value
+        col = item.column() - 3
+        raw = (item.text() or "").replace(",", ".").replace("€", "").strip()
+        if raw == "":
+            value = None  # case vidée = coût non saisi (comme l'ancienne interface web)
+        else:
+            try:
+                value = round(float(raw), 2)
+                if value < 0 or value > 100000:
+                    raise ValueError("hors limites")
+            except ValueError:
+                self.info.setText("Valeur invalide : saisis un montant positif (ou laisse vide).")
+                self._loading = True
+                prev = r["costs"][col]
+                item.setText("" if prev is None else f"{prev:.2f}")
+                self._loading = False
+                return
+        r["costs"][col] = value
         self._loading = True
-        item.setText(f"{value:.2f}" if value else "")
+        item.setText("" if value is None else f"{value:.2f}")
         self._loading = False
         self._profit_cell(item.row())
         self._save_costs(r)
@@ -213,7 +225,7 @@ class SalesPage(QWidget):
         if not s:
             return
         for k, v in zip(COST_FIELDS, row["costs"]):
-            s[k] = v if v else 0
+            s[k] = v  # None = non saisi, conservé tel quel
         db_save(db)
 
     # ---------- indicateurs ----------
@@ -226,7 +238,7 @@ class SalesPage(QWidget):
                 continue
             confirmed += 1
             ca += r["price"]
-            c = sum(r["costs"])
+            c = sum(v or 0.0 for v in r["costs"])
             costs_total += c
             profit += r["price"] - c
         marge = (profit / ca * 100) if ca else 0
@@ -263,8 +275,8 @@ class SalesPage(QWidget):
         db = db_load()
         for r in self.rows:
             s = db["sales"].get(r["id"]) or {}
-            profit = r["price"] - sum(r["costs"])
-            f = lambda v: f"{v:.2f}".replace(".", ",")  # noqa: E731 (format FR)
+            profit = r["price"] - sum(v or 0.0 for v in r["costs"])
+            f = lambda v: "" if v is None else f"{v:.2f}".replace(".", ",")  # noqa: E731
             writer.writerow([r["article"], r["sold_at"], f(r["price"]), f(r["costs"][0]),
                              f(r["costs"][1]), f(r["costs"][2]), f(profit),
                              r["status_label"], s.get("note") or ""])

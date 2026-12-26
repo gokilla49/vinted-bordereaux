@@ -82,3 +82,6 @@ powershell -NoProfile -File packaging\build.ps1
 - Fait : découpage `vinted/` (app.py 1686 → ~610 l.), fenêtre/tray/exe/installeur, docs compactes.
 - Mesure de la migration : 50 bordereaux, 55 ventes, 48 transactions, 53 UID — routes en 200.
 - À faire : Release GitHub avec l'installeur, comptes/multi-PC si le projet s'étend.
+- **Migration native (en cours)** : plan détaillé et cases cochées dans `PLAN_NATIF.md`.
+  Phase 0 faite : suivi auto réparé (imports `db_load`/`db_save`), preset iCloud, coûts
+  des ventes nullables (`None` = non saisi). L'ancienne UI web reste jusqu'à la phase 6.

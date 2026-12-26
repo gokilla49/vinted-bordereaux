@@ -1,0 +1,65 @@
+# PLAN NATIF — sortie complète du web (interface PySide6)
+
+Objectif : l'application native (`python app.py`) couvre 100 % des fonctions de l'ancienne
+interface web, avec le comportement Windows attendu (zone de notification, instance unique,
+suivi automatique), puis supprimer Flask, pywebview et les fichiers `static/*.html|js|css`.
+
+Décisions actées :
+- l'ancienne interface web (`--ui web`) reste disponible jusqu'à la phase 6, puis est supprimée ;
+- les scripts de test restent **jetables, hors dépôt** (règle `AGENTS.md` inchangée) ;
+- les vignettes produits sont chargées par le réseau (URLs Vinted) avec cache local dans `data/`.
+
+Règle : une phase terminée = tests réels + `CONTEXT.md` à jour + commit + push.
+
+## Phase 0 — Prérequis et correctifs
+- [x] Environnement de développement installé (`.venv`, ignoré par git)
+- [x] `vinted/autotracking.py` : imports manquants `db_load`/`db_save` corrigés
+- [x] Preset iCloud natif corrigé (`imap.mail.me.com`)
+- [x] Coûts des ventes : case vide = `None` (non saisi), valeur invalide refusée avec message
+
+## Phase 1 — Couche métier partagée
+- [ ] `vinted/services.py` : construction des lignes bordereaux (photo de groupe) et ventes
+      (statut, `ship_hours`, `label_id`, `photo`), export CSV complet, sync, test IMAP
+- [ ] `app.py` (web) et `vinted/ui/*` consomment ces fonctions (une seule source de vérité)
+
+## Phase 2 — Parité « Bordereaux »
+- [ ] Vignettes photo asynchrones + cache disque (fallback icône)
+- [ ] Chips urgence, texte de preuve d'envoi, état de suivi, transporteur non reconnu
+- [ ] « Fusionner le groupe », compteur de sélection, état vide contextuel
+- [ ] Barre d'outils : « Vérifier les suivis » (global), « Ajouter des .eml » (QFileDialog)
+- [ ] Dialog Suivi : bouton « Page du transporteur », messages de résultat
+- [ ] `QSettings` : tri, vue compacte, géométrie ; icône de fenêtre
+
+## Phase 3 — Parité « Ventes & bénéfices »
+- [ ] Lignes enrichies + coûts nullables
+- [ ] 9 KPI + bandeau « N ventes sans coût d'achat »
+- [ ] Période (30 j / 90 j / 12 mois / tout) + granularité (auto / jour / semaine / mois)
+- [ ] Graphiques QPainter : CA/bénéfice, cumul, donut, jour de semaine, heure
+- [ ] « À savoir » + Top 5 articles
+- [ ] Tableau complet : photo, date+heure, badge statut, `listed_at`, point bordereau,
+      filtres Toutes / À compléter / Annulées, suppression avec confirmation
+- [ ] Export CSV (QFileDialog, 12 colonnes identiques au web)
+- [ ] Historique de synchro (30/90/365/3650 j), glisser-déposer `.eml` sur la page Ventes
+
+## Phase 4 — Réglages & maintenance
+- [ ] « Tout oublier », état complet des boîtes, liste des dossiers après test, aide mot de passe
+- [ ] « Redémarrer l'application » (processus natif détaché, journal `data/app.log`)
+- [ ] Réglage du suivi automatique (activer, intervalle)
+
+## Phase 5 — Comportement Windows natif
+- [ ] `QSystemTrayIcon` (Ouvrir / Vérifier les suivis / Quitter), croix → zone de notification
+- [ ] Instance unique (`QLocalServer`)
+- [ ] Suivi automatique lancé dans le natif + rafraîchissement UI + annonce des changements
+- [ ] Journalisation `data/app.log`, icône d'application
+
+## Phase 6 — Décommissionner le web
+- [ ] `app.py` : routes Flask supprimées, point d'entrée CLI mince
+- [ ] Suppression `vinted/desktop.py`, `static/index.html`, `ventes.html`, `settings.js`,
+      `style.css`, `static/vendor/`
+- [ ] `requirements.txt` : retirer flask, pywebview, pystray, pillow (si inutile)
+- [ ] `packaging/*` + `Lancer Vinted.bat` + version ; README / CONTEXT / AGENTS à jour
+- [ ] Recette finale : build, installation propre, lancement de l'exe, mise à jour sans perte
+
+## Phase 7 (optionnel) — Confort
+- [ ] Liste des bordereaux : `QListView` + délégué (ou reconstruction partielle) si >300 lignes
+- [ ] Raccourcis clavier, notifications Windows des colis partis, cache photos, thème sombre

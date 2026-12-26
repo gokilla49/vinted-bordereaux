@@ -19,7 +19,7 @@ PRESETS = [
     ("Gmail", "imap.gmail.com"),
     ("Outlook / Hotmail", "outlook.office365.com"),
     ("Yahoo Mail", "imap.mail.yahoo.com"),
-    ("iCloud", "imap.mail.apple.com"),
+    ("iCloud", "imap.mail.me.com"),
     ("Free", "imap.free.fr"),
     ("Orange", "imap.orange.fr"),
     ("Autre serveur", ""),
