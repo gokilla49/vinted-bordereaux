@@ -1,0 +1,3 @@
+-r requirements.txt
+# pytest 9.x provoque une erreur interne avec Python 3.10.0 (CI et .venv local) : on reste sur 8.x
+pytest>=8.0,<9

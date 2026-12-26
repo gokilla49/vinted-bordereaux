@@ -27,11 +27,22 @@ de commit en local sans push, et ne pas attendre la fin d'une série de modifica
 ## Tests à passer avant commit
 
 - `python -m py_compile app.py vinted/*.py` (obligatoire après toute édition Python).
+- **Suite versionnée** : `python -m pytest -q` (dossier `tests/`, doit être **entièrement verte**).
+  - `tests/conftest.py` isole tout : `VINTED_DATA` pointe vers un dossier temporaire (jamais le
+    vrai `data/`), interface en `QT_QPA_PLATFORM=offscreen`, `QSettings` et états remis à zéro
+    entre chaque test, vérification de mise à jour désactivée.
+  - Toute correction ou fonctionnalité = **un test ajouté ou mis à jour dans le même commit**
+    (tests du noyau dans `test_data.py`, `test_secrets.py`, `test_autosync.py`,
+    `test_updates.py` ; interface et fenêtre dans `test_ui.py` ; lancement réel dans `test_smoke.py`).
+  - Ne jamais supprimer ni affaiblir un test pour faire passer un commit : corriger le code.
+  - Dépendances de test : `pip install -r requirements-dev.txt` (pytest 8.x — pytest 9 plante
+    avec Python 3.10.0).
 - L'application est **100 % native** (v3.3) : plus de serveur Flask ni de JS à vérifier.
-- Tests réels avec des scripts **jetables hors dépôt** (jamais committer) : lancer avec
-  `QT_QPA_PLATFORM=offscreen` et `VINTED_DATA` dans un dossier temporaire (jamais le vrai
-  `data/`), ou smoke natif : `VINTED_SMOKE_SECONDS=8` + `VINTED_NO_TRAY=1`, code de sortie 0.
-- Toute modification du backend ou de l'interface : relancer les tests concernés et le smoke natif.
+- En complément, smoke natif manuel si utile : `VINTED_SMOKE_SECONDS=8` + `VINTED_NO_TRAY=1`,
+  code de sortie 0 (déjà couvert par `tests/test_smoke.py`).
+- **CI** : `.github/workflows/tests.yml` lance `compileall` + `pytest` sur `windows-latest` à
+  chaque push sur `main` et à chaque pull request ; vérifier qu'elle est verte après le push
+  (`gh run list -R gokilla49/vinted-bordereaux`).
 - Après un changement d'empaquetage : `powershell -NoProfile -File packaging\build.ps1`
   (utilise `.venv\Scripts\python.exe` s'il existe ; Inno Setup 7 requis) puis lancement de
   l'exe construit `dist\BordereauxVentes\BordereauxVentes.exe`.
@@ -49,9 +60,10 @@ de commit en local sans push, et ne pas attendre la fin d'une série de modifica
 
 ## Interdits
 
-- **Ne jamais** committer `data/` (mot de passe IMAP en clair, PDF bordereaux), `.env`,
-  `__pycache__/`, les captures `*.png` ni les scripts de test : ils sont dans `.gitignore`.
-  Ne pas contourner avec `git add -f`.
+- **Ne jamais** committer `data/` (mots de passe IMAP, PDF bordereaux), `.env`,
+  `__pycache__/`, les captures `*.png` ni les scripts jetables de la racine
+  (`/test_*.py`, `/dbg*.py`…) : ils sont dans `.gitignore`. Ne pas contourner avec `git add -f`.
+  Les vrais tests, eux, sont versionnés dans `tests/`.
 - Avant chaque commit, vérifier `git status --short --ignored` : `data/` doit apparaître en
   `!!` (ignoré) et rien de secret dans l'index.
 - Ne jamais réécrire `app.py` en entier : modifications ciblées, fonction par fonction.

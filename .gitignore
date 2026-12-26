@@ -10,15 +10,20 @@ __pycache__/
 .venv/
 venv/
 
-# Scripts et captures de test (hors projet) ; l'icône de l'application reste versionnée
-test_*.py
-seed.py
-check_js.py
-dbg*.py
-mkdebug.py
-debug_cycle.py
+# Scripts de test jetables à la racine (les vrais tests sont versionnés dans tests/)
+/test_*.py
+/seed.py
+/check_js.py
+/dbg*.py
+/mkdebug.py
+/debug_cycle.py
+# Captures d'écran hors versionnement ; l'icône de l'application reste versionnée
 *.png
 !static/icon.png
+# Outils de test
+.pytest_cache/
+.coverage
+htmlcov/
 
 # Divers
 *.log

@@ -44,6 +44,16 @@ Sur Windows, tu peux aussi **double-cliquer sur `Lancer Vinted.bat`** : il trouv
 seul et démarre l'application. Il fonctionne aussi quand le dossier est sur un partage réseau
 (chemin `\\NAS\...`).
 
+**Tests** : la suite versionnée (`tests/`, pytest) utilise une base temporaire et une interface
+hors écran — elle ne touche jamais à ton dossier `data/` :
+
+```
+pip install -r requirements-dev.txt
+python -m pytest -q
+```
+
+Elle est aussi lancée automatiquement par GitHub Actions (workflow `Tests`) à chaque push.
+
 Variables d'environnement utiles : `VINTED_DATA=<dossier>` (emplacement des données),
 `VINTED_THEME=dark|light` (force le thème), `VINTED_SMOKE_SECONDS=8` (ferme la fenêtre au bout
 de N secondes, pour les tests), `VINTED_NO_TRAY=1` (désactive l'icône de notification),

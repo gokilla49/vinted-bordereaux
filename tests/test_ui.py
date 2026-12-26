@@ -1,0 +1,250 @@
+"""Tests d'interface native (Qt hors écran) : liste virtualisée, ventes, réglages, suivi, tray."""
+import json
+import time
+from datetime import datetime, timedelta
+from unittest import mock
+
+import pytest
+from PySide6.QtCore import QSettings, QUrl
+from PySide6.QtWidgets import QApplication
+
+from tests.helpers import add_account, make_completed, make_label, make_sale
+from vinted import APP_VERSION, accounts, autosync, services, storage
+from vinted.ui import theme
+
+
+@pytest.fixture()
+def ui_app(qapp):
+    theme.apply(qapp)
+    yield qapp
+
+
+def wait_until(app, cond, timeout=6.0):
+    end = time.time() + timeout
+    while time.time() < end:
+        app.processEvents()
+        if cond():
+            return True
+        time.sleep(0.02)
+    return cond()
+
+
+class DummyTray:
+    def __init__(self):
+        self.msgs = []
+
+    def showMessage(self, *args):
+        self.msgs.append(args)
+
+
+def test_labels_view_flat_model_and_clicks(ui_app):
+    now = datetime.now()
+    db = storage.db_load()
+    add_account(db)
+    db["labels"]["l1"] = make_label("l1", article="PULL ROUGE", transaction="t1",
+                                    deadline=now + timedelta(hours=20))
+    db["labels"]["l2"] = make_label("l2", article="PULL ROUGE", transaction="t2",
+                                    deadline=now + timedelta(hours=21))
+    db["labels"]["l3"] = make_label("l3", article="CHAUSSURES", transaction="t3",
+                                    deadline=now + timedelta(days=5))
+    storage.db_save(db)
+
+    import vinted.ui.main_window as mw
+
+    win = mw.MainWindow()
+    win.resize(1100, 700)
+    win.show()
+    ui_app.processEvents()
+    view = win.view
+    view.doItemsLayout()
+    ui_app.processEvents()
+    items = view._model.items
+    kinds = [it["type"] for it in items]
+    assert kinds.count("category") == 2 and kinds.count("row") == 3
+    grp = next(it for it in items if it["type"] == "group" and it["count"] == 2)
+    gi = items.index(grp)
+    grect = view.visualRect(view._model.index(gi))
+    glay = view._delegate._group_metrics(grp, grect.width(), grect.left(), grect.top())
+    captured = []
+    view.on_merge = lambda ids: captured.append(ids)
+    assert view._activate(view._hit(glay["merge"].center()))
+    assert captured == [["l1", "l2"]]
+
+    ri = next(i for i, it in enumerate(items) if it["type"] == "row" and it["row"]["id"] == "l1")
+    rrect = view.visualRect(view._model.index(ri))
+    rlay = view._delegate._row_metrics(items[ri]["row"], rrect.width(), rrect.left(), rrect.top())
+    assert view._activate(view._hit(rlay["check"].center()))
+    ui_app.processEvents()
+    assert "l1" in view.selected and win.sel_label.text() == "1 bordereau sélectionné"
+    win._force_quit = True
+    win.close()
+
+
+def test_sales_page_kpi_filters_and_cost_edit(ui_app):
+    now = datetime.now()
+    db = storage.db_load()
+    add_account(db)
+    db["labels"]["l1"] = make_label("l1", article="PULL ROUGE", transaction="t1",
+                                    mail_date=now - timedelta(days=1), deadline=now + timedelta(days=3))
+    make_completed(db, "t1", 20.0, when=now - timedelta(days=1))
+    db["sales"]["s1"] = make_sale("s1", article="PULL ROUGE", price=20.0,
+                                  sold_at=now - timedelta(days=2), cost_purchase=5.0)
+    db["sales"]["s2"] = make_sale("s2", article="ROBE", price=30.0, sold_at=now - timedelta(days=1))
+    db["sales"]["s3"] = make_sale("s3", article="MANTEAU", price=40.0, sold_at=now - timedelta(days=20))
+    storage.db_save(db)
+
+    import vinted.ui.main_window as mw
+
+    win = mw.MainWindow()
+    ui_app.processEvents()
+    page = win.sales_page
+    assert page.kpi["ca"][2].text() == "20,00\u00a0€"
+    assert page.kpi["costs"][2].text() == "5,00\u00a0€"
+    assert page.kpi["profit"][2].text() == "15,00\u00a0€"
+    assert page.kpi["count"][2].text() == "1"
+    assert page.kpi["pending"][2].text() == "1"
+    assert page.kpi["cancelled"][2].text() == "1"
+
+    ids = [r["id"] for r in page._visible]
+    assert ids == ["s2", "s1"]
+    i1 = ids.index("s1")
+    page.table.item(i1, 5).setText("7,5")  # livraison
+    ui_app.processEvents()
+    assert storage.db_load()["sales"]["s1"]["cost_shipping"] == 7.5
+    assert page.kpi["profit"][2].text() == "7,50\u00a0€"
+    page.table.item(i1, 5).setText("-3")  # refusée
+    assert storage.db_load()["sales"]["s1"]["cost_shipping"] == 7.5
+    assert "invalide" in page.info.text().lower()
+
+    page._set_filter("cancel")
+    assert [r["id"] for r in page._visible] == ["s3"]
+    win._force_quit = True
+    win.close()
+
+
+def test_settings_dialog_auto_sync_and_tracking(ui_app):
+    db = storage.db_load()
+    accounts.upsert_account(db, {"label": "Vinted A", "host": "mail.infomaniak.com", "port": 993,
+                                 "user": "a@b.fr", "password": "secret", "folder": "INBOX",
+                                 "days": 90, "active": True})
+    storage.db_save(db)
+
+    import vinted.ui.settings_dialog as sd
+
+    dlg = sd.SettingsDialog()
+    assert not dlg.sync_auto.isChecked()
+    assert dlg.sync_interval.value() == autosync.DEFAULT_INTERVAL and not dlg.sync_interval.isEnabled()
+    dlg.sync_auto.setChecked(True)
+    dlg.sync_interval.setValue(45)
+    conf = json.loads(storage.SETTINGS_FILE.read_text(encoding="utf-8"))
+    assert conf["mail_sync"] == {"auto": True, "interval_min": 45}
+    assert "45 min" in dlg.message.text()
+
+    dlg.track_interval.setValue(30)
+    conf = json.loads(storage.SETTINGS_FILE.read_text(encoding="utf-8"))
+    assert conf["tracking"] == {"auto": True, "interval_min": 30}
+    assert accounts.secret_get(dlg.editing) == "secret"  # mot de passe chiffré relu
+    dlg.close()
+
+
+def test_tracking_dialog_mondial_relay(ui_app):
+    now = datetime.now()
+    db = storage.db_load()
+    add_account(db)
+    db["labels"]["mr"] = make_label("mr", article="PULL", transaction="t1", tracking="74713732",
+                                    deadline=now + timedelta(days=3))
+    storage.db_save(db)
+    row = services.label_rows()[0]
+    assert row["carrier"] == "mondial_relay"
+
+    import vinted.ui.tracking_dialog as td
+
+    dlg = td.TrackingDialog(dict(row))
+    dlg.show()
+    ui_app.processEvents()
+    assert not dlg.quick_btn.isHidden() and dlg.check_btn.isHidden() and dlg.link_btn.isHidden()
+    dlg.copy_number()
+    assert QApplication.clipboard().text() == "74713732" and "copié" in dlg.msg.text()
+    with mock.patch.object(td.QDesktopServices, "openUrl") as open_url:
+        dlg.open_and_mark_sent()
+        assert open_url.called and "mondialrelay.fr" in open_url.call_args[0][0].toString()
+    ui_app.processEvents()
+    assert storage.db_load()["labels"]["mr"].get("manual_sent_at")
+    assert dlg.sent_btn.text() == "Annuler l'envoi" and dlg.changed
+    dlg.close()
+
+
+def test_tray_close_and_shortcuts(ui_app):
+    db = storage.db_load()
+    add_account(db)
+    storage.db_save(db)
+
+    import vinted.ui.main_window as mw
+
+    win = mw.MainWindow()
+    win._tray = DummyTray()
+    win.show()
+    ui_app.processEvents()
+    assert [sc.key().toString() for sc in win._shortcuts] == ["F5", "Ctrl+F", "Esc", "Ctrl+Q"]
+    win._show_page(1)
+    win._shortcuts[1].activated.emit()  # Ctrl+F
+    ui_app.processEvents()
+    assert win.stack.currentIndex() == 0 and win.search.hasFocus()
+    win.search.setText("pull")
+    win._shortcuts[2].activated.emit()  # Échap
+    assert win.search.text() == ""
+
+    win.close()  # croix -> masquée dans la zone de notification
+    ui_app.processEvents()
+    assert not win.isVisible()
+    assert len(win._tray.msgs) == 1 and "zone de notification" in win._tray.msgs[0][1]
+    win.show_from_tray()
+    ui_app.processEvents()
+    assert win.isVisible()
+    win.close()
+    assert len(win._tray.msgs) == 1, "la notification ne se répète pas"
+    win._force_quit = True
+    win.close()
+    ui_app.processEvents()
+
+
+def test_auto_sync_cycle_and_update_banner(ui_app):
+    db = storage.db_load()
+    add_account(db)
+    storage.db_save(db)
+    assert autosync.auto_sync_config_set(True, 30)
+    fake_result = {"ok": True, "message": "2 bordereau(x), 1 vente(s), 0 finalisation(s)",
+                   "labels": 2, "sales": 1, "completed": 0,
+                   "accounts": {"default": {"labels": 2, "sales": 1, "completed": 0}}}
+    import vinted.ui.main_window as mw
+
+    with mock.patch.object(mw, "sync_all", return_value=fake_result) as fake_sync:
+        win = mw.MainWindow()
+        win._tray = DummyTray()
+        win.show()
+        autosync.AUTO_SYNC["last_check"] = None
+        assert win._maybe_auto_sync() is True
+        assert wait_until(ui_app, lambda: not win._sync_busy()), "la synchro auto ne s'est pas terminée"
+        ui_app.processEvents()
+        assert fake_sync.call_args.kwargs == {"days": None}
+        assert "Synchronisation automatique" in win.status.currentMessage()
+        assert win._tray.msgs and win._tray.msgs[-1][0] == "Nouveautés Vinted"
+        assert autosync.AUTO_SYNC["last_result"]["labels"] == 2
+        saved = json.loads(autosync.AUTO_SYNC_FILE.read_text(encoding="utf-8"))
+        assert saved["last_result"]["sales"] == 1
+        assert win._maybe_auto_sync() is False
+
+        # bannière « mise à jour disponible »
+        assert win.update_banner.isHidden()
+        win._on_update_found({"version": "9.9", "url": "https://example.test/release"})
+        assert not win.update_banner.isHidden()
+        assert "9.9" in win.update_label.text() and APP_VERSION in win.update_label.text()
+        with mock.patch.object(mw.QDesktopServices, "openUrl") as open_url:
+            win._open_update_page()
+            assert open_url.call_args[0][0] == QUrl("https://example.test/release")
+        win._dismiss_update()
+        assert win.update_banner.isHidden() and win.settings.value("updates/dismissed") == "9.9"
+        win._on_update_found({"version": "9.9", "url": "https://example.test/release"})
+        assert win.update_banner.isHidden()
+        win._force_quit = True
+        win.close()

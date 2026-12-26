@@ -4,7 +4,8 @@
 - **Commit + push après chaque modification testée** (procédure exacte : `AGENTS.md`).
 - Ne **jamais** lire ni committer `data/` (mots de passe IMAP en clair, PDF clients) : ignoré par git.
 - `app.py` est un point d'entrée mince ; le code vit dans `vinted/`. Modifications **ciblées**, jamais de réécriture complète d'un gros module.
-- Après édition : `python -m py_compile app.py vinted\*.py` puis test réel (voir `AGENTS.md`).
+- Après édition : `python -m py_compile app.py vinted\*.py` puis `python -m pytest -q`
+  (suite versionnée dans `tests/`, verte obligatoire ; voir `AGENTS.md`).
 - **Ne lire que le module concerné** (tableau §2) : le projet est découpé pour économiser les tokens.
 
 ## 2. Carte du code (où toucher pour…)
@@ -32,6 +33,7 @@
 | Synchro IMAP, actions | `vinted/ui/sync.py`, `actions.py` | `sync_all`, marquer envoyé, suivi, suppression, fusion PDF, import `.eml`, relance |
 | Thème | `vinted/ui/theme.py` | palette « Vinted classique » (teal `#007782`, fond `#f6f7f8`, encre `#15191a`), thème sombre anthracite + teal clair (`#3fb8c4`), feuille de style globale |
 | Empaquetage | `packaging/` | `BordereauxVentes.spec`, `installer.iss` (3.3), `build.ps1` |
+| Tests versionnés + CI | `tests/`, `.github/workflows/tests.yml` | pytest : `test_data.py`, `test_secrets.py`, `test_autosync.py`, `test_updates.py`, `test_ui.py` (Qt offscreen), `test_smoke.py` (lancement réel) ; `conftest.py` isole `VINTED_DATA`/QSettings ; CI `windows-latest` sur push/PR |
 | Ressources | `static/` | `icon.ico`, `icon.png` uniquement |
 
 ## 3. Fonctionnement (l'essentiel)
@@ -95,6 +97,9 @@
 ```powershell
 # lancer en développement (fenêtre)
 .\.venv\Scripts\python.exe app.py
+# suite de tests versionnée (données temporaires, interface hors écran)
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt   # une fois (pytest 8.x)
+.\.venv\Scripts\python.exe -m pytest -q
 # test rapide : fermeture automatique après 8 s, sans icône de notification
 $env:VINTED_SMOKE_SECONDS="8"; $env:VINTED_NO_TRAY="1"; .\.venv\Scripts\python.exe app.py
 # reconstruire exe + installeur (utilise .venv s'il existe, Inno Setup 7 requis)
@@ -102,10 +107,11 @@ powershell -NoProfile -File packaging\build.ps1
 ```
 - Programme : `dist\BordereauxVentes\BordereauxVentes.exe`
 - Installeur : `packaging\Output\BordereauxVentes-Setup-3.3.exe` (par utilisateur, sans admin)
-- Dépendances : `pypdf`, `PySide6-Essentials`, `pyinstaller` (voir `requirements.txt`). `.venv/`
-  local est ignoré par git ; Inno Setup 7 : `%LOCALAPPDATA%\Programs\Inno Setup 7\ISCC.exe`.
-- Tests jetables : hors dépôt (dossier temporaire), avec `VINTED_DATA` pointant vers un dossier
-  temporaire et `QT_QPA_PLATFORM=offscreen` pour les tests d'interface.
+- Dépendances : `pypdf`, `PySide6-Essentials`, `pyinstaller` (voir `requirements.txt`) ;
+  tests : `pytest>=8.0,<9` (`requirements-dev.txt` — pytest 9 plante avec Python 3.10.0).
+  `.venv/` local est ignoré par git ; Inno Setup 7 : `%LOCALAPPDATA%\Programs\Inno Setup 7\ISCC.exe`.
+- Tests versionnés : `python -m pytest -q` depuis la racine (config `pytest.ini`,
+  `testpaths = tests`). Scripts jetables éventuels : racine uniquement (ignorés par git).
 
 ## 5. Pièges connus
 - **Instance unique** : sous Windows, `QLocalServer.listen()` accepte plusieurs serveurs avec le
@@ -127,10 +133,14 @@ powershell -NoProfile -File packaging\build.ps1
 
 ## 6. État
 - **v3.3 : application 100 % native, plan complet (phases 0 à 7), palette Vinted classique +
-  améliorations 2, 3, 11, 13, 14** — synchro auto des boîtes mail (Réglages, état
+  améliorations 2, 3, 11, 13, 14, 16** — synchro auto des boîtes mail (Réglages, état
   `auto_sync.json`), rapprochement vente ↔ bordereau par montant de finalisation, bannière de
   mise à jour GitHub, Mondial Relay « Ouvrir + marquer envoyé » + copie du n° de suivi,
-  mots de passe chiffrés DPAPI (migration auto des anciens secrets en clair).
+  mots de passe chiffrés DPAPI (migration auto des anciens secrets en clair), **suite de tests
+  versionnée `tests/` (21 tests pytest) + GitHub Action `Tests` sur windows-latest**.
+  Détail des tests : noyau (`test_data.py`), DPAPI (`test_secrets.py`), synchro auto
+  (`test_autosync.py`), mises à jour (`test_updates.py`), interface Qt hors écran
+  (`test_ui.py`), lancement réel CLI + smoke (`test_smoke.py`).
   l'ancienne interface web (Flask, HTML/JS, pywebview, pystray) et `vinted/desktop.py` ont été
   supprimés après parité complète.
 - Fait : réglages complets (boîtes multiples, suivi auto, redémarrage), page Ventes complète

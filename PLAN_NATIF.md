@@ -5,8 +5,9 @@ interface web, avec le comportement Windows attendu (zone de notification, insta
 suivi automatique), puis supprimer Flask, pywebview et les fichiers `static/*.html|js|css`.
 
 **Statut : phases 0 à 7 terminées (application 100 % native, v3.3 « Vinted classique » +
-améliorations 2, 3, 11, 13, 14).** Releases GitHub v3.1 à v3.3 publiées (hors plan, voir
-`CONTEXT.md`).
+améliorations 2, 3, 11, 13, 14, 16).** Releases GitHub v3.1 à v3.3 publiées (hors plan, voir
+`CONTEXT.md`). L'amélioration 16 = suite de tests versionnée dans `tests/` (pytest) + GitHub
+Action `Tests` (`.github/workflows/tests.yml`).
 
 Décisions actées :
 - l'ancienne interface web (`--ui web`) reste disponible jusqu'à la phase 6, puis est supprimée ;
