@@ -7,26 +7,28 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QFont, QPalette
 from PySide6.QtWidgets import QApplication
 
-# Palette « douce » : pas de noir pur, pas de blanc pur, accents désaturés.
+# Palette « Vinted classique » (choix utilisateur) : teal officiel #007782 sur fond blanc et
+# gris très clair, texte encre #15191a (jamais de noir pur). Le thème sombre reprend le même
+# esprit : anthracite neutre + teal éclairci pour rester lisible sur fond foncé.
 LIGHT = {
-    "bg": "#f4f5f7", "card": "#ffffff", "text": "#23272e", "muted": "#6b7280",
-    "line": "#e2e5ea", "line_soft": "#edf0f3",
-    "accent": "#2f6f7e", "accent_ink": "#ffffff",
-    "ok": "#2f6f4f", "ok_bg": "#e7f2ec",
-    "warn": "#9a6b18", "warn_bg": "#fbf1dc",
-    "bad": "#a4483f", "bad_bg": "#fbe9e7",
-    "urgent": "#c98a4b", "send": "#6f8fb5", "transit": "#6f9a9f",
-    "livred": "#7f96c0", "done": "#7d9b84", "cancel": "#a0a4ab",
+    "bg": "#f6f7f8", "card": "#ffffff", "text": "#15191a", "muted": "#5a6566",
+    "line": "#e0e4e8", "line_soft": "#edf2f2",
+    "accent": "#007782", "accent_ink": "#ffffff",
+    "ok": "#28865a", "ok_bg": "#e3f4ec",
+    "warn": "#a86500", "warn_bg": "#fff2d4",
+    "bad": "#c23b4b", "bad_bg": "#fde8ea",
+    "urgent": "#d99a1c", "send": "#007782", "transit": "#2b9ca6",
+    "livred": "#4c8fbf", "done": "#28865a", "cancel": "#9aa3a6",
 }
 DARK = {
-    "bg": "#14161b", "card": "#1b1e24", "text": "#e6e8ec", "muted": "#9aa1ad",
-    "line": "#2a2f38", "line_soft": "#232730",
-    "accent": "#79b3c0", "accent_ink": "#10222a",
-    "ok": "#86b9a1", "ok_bg": "#1b2a24",
-    "warn": "#d9b06a", "warn_bg": "#2e2718",
-    "bad": "#d99a92", "bad_bg": "#2e1e1c",
-    "urgent": "#c1924f", "send": "#7d99bd", "transit": "#79a3a8",
-    "livred": "#8aa0c9", "done": "#87a48c", "cancel": "#8f949c",
+    "bg": "#15191a", "card": "#1e2426", "text": "#e9eef0", "muted": "#94a0a3",
+    "line": "#2d3639", "line_soft": "#242c2e",
+    "accent": "#3fb8c4", "accent_ink": "#052226",
+    "ok": "#6fcfae", "ok_bg": "#16312a",
+    "warn": "#f0c05a", "warn_bg": "#332b16",
+    "bad": "#f09098", "bad_bg": "#3a2023",
+    "urgent": "#e8b04a", "send": "#45b5c0", "transit": "#4fc4bb",
+    "livred": "#6ea4d2", "done": "#69c99c", "cancel": "#8b9a9d",
 }
 
 # Couleur du liseré de catégorie, par clé renvoyée par vinted.sales.

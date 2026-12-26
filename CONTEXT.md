@@ -27,7 +27,7 @@
 | Vignettes photos | `vinted/ui/photos.py` | `PhotoCache` (réseau asynchrone + cache `data/photos/`), `Thumb`, `rounded_pixmap` ; le délégué de la liste et la page Ventes dessinent via le cache |
 | Dialogues | `vinted/ui/settings_dialog.py`, `tracking_dialog.py` | réglages (boîtes, suivi auto, redémarrage), suivi d'un colis |
 | Synchro IMAP, actions | `vinted/ui/sync.py`, `actions.py` | `sync_all`, marquer envoyé, suivi, suppression, fusion PDF, import `.eml`, relance |
-| Thème | `vinted/ui/theme.py` | palettes clair/sombre, feuille de style globale |
+| Thème | `vinted/ui/theme.py` | palette « Vinted classique » (teal `#007782`, fond `#f6f7f8`, encre `#15191a`), thème sombre anthracite + teal clair (`#3fb8c4`), feuille de style globale |
 | Empaquetage | `packaging/` | `BordereauxVentes.spec`, `installer.iss` (3.1), `build.ps1` |
 | Ressources | `static/` | `icon.ico`, `icon.png` uniquement |
 
@@ -107,7 +107,9 @@ powershell -NoProfile -File packaging\build.ps1
   (9 KPI, 5 graphiques QPainter, « À savoir », top 5, tableau éditable, CSV), tray + instance
   unique + suivi auto annoncé + journal, base SQLite, vignettes en cache, **liste des
   bordereaux virtualisée** (400 bordereaux : reconstruction ~2–6 ms, recherche ~2–4 ms),
-  raccourcis clavier, thème sombre vérifié (Bordereaux, Ventes, Réglages).
+  raccourcis clavier, thème sombre vérifié (Bordereaux, Ventes, Réglages). **Palette « Vinted
+  classique »** choisie par l'utilisateur (teal `#007782` sur blanc/gris clair ; sombre :
+  anthracite + teal clair `#3fb8c4`) — aperçus dans `apercus-couleurs/` (hors dépôt).
 - Corrections notables : imports manquants réparés dans `autotracking.py` (`db_load`/`db_save`)
   et `sales.py` (`parsedate_to_datetime`), preset iCloud, coûts nullables, résumé de synchro
   qui n'est plus écrasé par la barre d'état.
