@@ -68,8 +68,8 @@ class SettingsDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Réglages")
-        self.setMinimumSize(780, 560)
-        self.resize(900, 780)
+        self.setMinimumSize(820, 560)
+        self.resize(940, 800)
         self.colors = theme.palette()
         self.editing = None
         self.accounts = []

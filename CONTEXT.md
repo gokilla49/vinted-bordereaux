@@ -11,7 +11,7 @@
 ## 2. Carte du code (où toucher pour…)
 | Besoin | Fichier | Contenu |
 |---|---|---|
-| Point d'entrée, version | `app.py` (~30 l.) | `APP_VERSION = "3.3"` (défini dans `vinted/__init__.py`), lance `vinted.ui.main_window.run()` |
+| Point d'entrée, version | `app.py` (~30 l.) | `APP_VERSION = "3.4"` (défini dans `vinted/__init__.py`), lance `vinted.ui.main_window.run()` |
 | Routes → non : plus de serveur web | — | l'application est 100 % native PySide6 depuis la v3.1 |
 | Lire un mail, un PDF, un prix, une échéance | `vinted/parsing.py` | fonctions pures, sans état |
 | Données d'affichage | `vinted/services.py` | `label_rows` (photo), `sale_rows` (statut, `ship_hours`, `label_id`), `sales_csv`, `parse_amount`, `STATUS_FR` |
@@ -31,8 +31,8 @@
 | Vignettes photos | `vinted/ui/photos.py` | `PhotoCache` (réseau asynchrone + cache `data/photos/`), `Thumb`, `rounded_pixmap` ; le délégué de la liste et la page Ventes dessinent via le cache |
 | Dialogues | `vinted/ui/settings_dialog.py`, `tracking_dialog.py` | réglages (boîtes, suivi auto, synchro auto des mails, redémarrage), suivi d'un colis (« Copier », « Ouvrir + marquer envoyé » pour les transporteurs sans suivi public) |
 | Synchro IMAP, actions | `vinted/ui/sync.py`, `actions.py` | `sync_all`, marquer envoyé, suivi, suppression, fusion PDF, import `.eml`, relance |
-| Thème | `vinted/ui/theme.py` | palette « Vinted classique » (teal `#007782`, fond `#f6f7f8`, encre `#15191a`), thème sombre anthracite + teal clair (`#3fb8c4`), feuille de style globale |
-| Empaquetage | `packaging/` | `BordereauxVentes.spec`, `installer.iss` (3.3), `build.ps1` |
+| Thème | `vinted/ui/theme.py` | palette « Vinted classique » (teal `#007782`, fond `#f6f7f8`, encre `#15191a`), thème sombre anthracite + teal clair (`#3fb8c4`), feuille de style globale ; boutons, listes déroulantes, compteurs, cases à cocher et champs modernisés (survol/appui/focus, icônes chevrons + coche générées en PNG dans `data/cache/icones/`) |
+| Empaquetage | `packaging/` | `BordereauxVentes.spec`, `installer.iss` (3.4), `build.ps1` |
 | Tests versionnés + CI | `tests/`, `.github/workflows/tests.yml` | pytest : `test_data.py`, `test_secrets.py`, `test_autosync.py`, `test_updates.py`, `test_ui.py` (Qt offscreen), `test_smoke.py` (lancement réel) ; `conftest.py` isole `VINTED_DATA`/QSettings ; CI `windows-latest` sur push/PR |
 | Ressources | `static/` | `icon.ico`, `icon.png` uniquement |
 
@@ -106,7 +106,7 @@ $env:VINTED_SMOKE_SECONDS="8"; $env:VINTED_NO_TRAY="1"; .\.venv\Scripts\python.e
 powershell -NoProfile -File packaging\build.ps1
 ```
 - Programme : `dist\BordereauxVentes\BordereauxVentes.exe`
-- Installeur : `packaging\Output\BordereauxVentes-Setup-3.3.exe` (par utilisateur, sans admin)
+- Installeur : `packaging\Output\BordereauxVentes-Setup-3.4.exe` (par utilisateur, sans admin)
 - Dépendances : `pypdf`, `PySide6-Essentials`, `pyinstaller` (voir `requirements.txt`) ;
   tests : `pytest>=8.0,<9` (`requirements-dev.txt` — pytest 9 plante avec Python 3.10.0).
   `.venv/` local est ignoré par git ; Inno Setup 7 : `%LOCALAPPDATA%\Programs\Inno Setup 7\ISCC.exe`.
@@ -132,6 +132,11 @@ powershell -NoProfile -File packaging\build.ps1
   `VINTED_NO_UPDATE_CHECK=1` (tests).
 
 ## 6. État
+- **v3.4 : contrôles modernisés** — boutons (arrondis, survol/appui/focus, primaires avec
+  variantes clair/sombre), listes déroulantes et compteurs avec chevrons dessinés et popup
+  stylée, cases à cocher personnalisées (QSS + délégué de la liste des bordereaux), champs
+  avec états survol/focus, listes et barres de défilement plus douces. Icônes PNG générées
+  dans `data/cache/icones/` selon la palette (`theme._icons`).
 - **v3.3 : application 100 % native, plan complet (phases 0 à 7), palette Vinted classique +
   améliorations 2, 3, 11, 13, 14, 16** — synchro auto des boîtes mail (Réglages, état
   `auto_sync.json`), rapprochement vente ↔ bordereau par montant de finalisation, bannière de

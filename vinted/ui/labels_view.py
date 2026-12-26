@@ -251,8 +251,8 @@ class LabelDelegate(QStyledItemDelegate):
             chip_w = QFontMetrics(small).horizontalAdvance(txt) + 16
             chip = QRect(buttons_left - chip_w - 8, top + pad_y, chip_w, 20)
 
-        check = QRect(left + pad_x, top + pad_y + 2, 16, 16)
-        text_x = left + pad_x + 16 + 9
+        check = QRect(left + pad_x, top + pad_y + 1, 18, 18)
+        text_x = left + pad_x + 18 + 9
         text_right = (chip.left() - 8) if not chip.isNull() else (buttons_left - 8)
         text_w = max(120, text_right - text_x)
 
@@ -390,24 +390,25 @@ class LabelDelegate(QStyledItemDelegate):
 
         # case à cocher
         chk = lay["check"]
+        hovered = self.hover == ("toggle", row["id"])
         if row["id"] in self.view.selected:
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QColor(c["accent"]))
-            painter.drawRoundedRect(QRectF(chk), 4, 4)
+            painter.drawRoundedRect(QRectF(chk), 5, 5)
             pen = QPen(QColor(c["accent_ink"]))
-            pen.setWidthF(1.8)
+            pen.setWidthF(1.9)
             pen.setCapStyle(Qt.PenCapStyle.RoundCap)
             pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
             painter.setPen(pen)
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.drawPolyline(QPolygonF([
-                QPointF(chk.left() + 3.5, chk.top() + 8.2),
-                QPointF(chk.left() + 6.8, chk.top() + 11.6),
-                QPointF(chk.left() + 12.6, chk.top() + 4.8)]))
+                QPointF(chk.left() + 4.2, chk.top() + 9.2),
+                QPointF(chk.left() + 7.6, chk.top() + 12.6),
+                QPointF(chk.left() + 13.8, chk.top() + 5.2)]))
         else:
-            painter.setPen(QPen(QColor(c["line"]), 1.4))
+            painter.setPen(QPen(QColor(c["accent"] if hovered else c["line"]), 1.2))
             painter.setBrush(QColor(c["card"]))
-            painter.drawRoundedRect(QRectF(chk).adjusted(0.8, 0.8, -0.8, -0.8), 4, 4)
+            painter.drawRoundedRect(QRectF(chk).adjusted(0.6, 0.6, -0.6, -0.6), 5, 5)
 
         # vue compacte : vignette + titre dans la ligne
         if self.view.compact:
