@@ -6,7 +6,7 @@ anneau « où va l'argent ? », sans aucune dépendance supplémentaire.
 import math
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QLinearGradient, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QWidget
 
 from vinted.ui import theme
@@ -220,17 +220,43 @@ class DonutChart(_Base):
             return
         rect = QRectF(14, (h - size) / 2, size, size)
         start = 90 * 16
+        gap_pen = QPen(QColor(c["card"]))
+        gap_pen.setWidthF(3.0)
         for _label, value, col in parts:
             span = int(round(360 * 16 * value / total))
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(c.get(col, col)))
+            base = QColor(c.get(col, col))
+            grad = QLinearGradient(rect.topLeft(), rect.bottomRight())
+            grad.setColorAt(0, base.lighter(112))
+            grad.setColorAt(1, base)
+            if len(parts) > 1:
+                p.setPen(gap_pen)  # fin filet de séparation entre les parts
+            else:
+                p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QBrush(grad))
             p.drawPie(rect, start, -span)
             start -= span
-        inner = rect.adjusted(size * 0.21, size * 0.21, -size * 0.21, -size * 0.21)
+        inner = rect.adjusted(size * 0.22, size * 0.22, -size * 0.22, -size * 0.22)
+        p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(c["card"]))
         p.drawEllipse(inner)
 
+        # total au centre de l'anneau (masqué si le trou est trop petit pour le texte)
+        base_font = self.font()
         _small, fm = self._fonts(p)
+        p.setPen(QPen(QColor(c["muted"])))
+        p.drawText(QRectF(inner.left(), inner.top() + inner.height() * 0.24, inner.width(), inner.height() * 0.22),
+                   int(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter), "Total")
+        bold = QFont(base_font)
+        bold.setBold(True)
+        bold.setPointSizeF(base_font.pointSizeF() + 0.5)
+        total_txt = self.fmt(total)
+        if QFontMetrics(bold).horizontalAdvance(total_txt) <= inner.width() * 0.9:
+            p.setFont(bold)
+            p.setPen(QPen(QColor(c["text"])))
+            p.drawText(QRectF(inner.left(), inner.top() + inner.height() * 0.45, inner.width(), inner.height() * 0.30),
+                       int(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter), total_txt)
+
+        p.setFont(_small)
         line_h = fm.height() + 2
         step = line_h * 2 + 8
         lx = rect.right() + 20

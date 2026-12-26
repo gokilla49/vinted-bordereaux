@@ -29,8 +29,8 @@ LIGHT = {
     "bad": "#d9434f", "bad_bg": "#fde8ea",
     "urgent": "#e59a17", "send": "#008a96", "transit": "#00a89c",
     "livred": "#2f86c4", "done": "#1e9e6a", "cancel": "#93a2a5",
-    "chart_ca": "#007782", "chart_profit": "#00bfae", "chart_cost": "#ffb000",
-    "chart_cost2": "#f08a4b", "chart_other": "#9bb1b3",
+    "chart_ca": "#007782", "chart_profit": "#00bfae", "chart_cost": "#ff7a59",
+    "chart_cost2": "#ffb000", "chart_other": "#7b8cff",
     "sidebar": "#006b75", "sidebar_top": "#00808c", "sidebar_soft": "#127c87",
     "sidebar_ink": "#f1fbfb", "sidebar_muted": "#b5dde0",
 }
@@ -45,8 +45,8 @@ DARK = {
     "bad": "#f28a93", "bad_bg": "#3a1f24",
     "urgent": "#f0b24a", "send": "#4fc5d0", "transit": "#52d3c4",
     "livred": "#6fa8d6", "done": "#5fd0a8", "cancel": "#8ea4a7",
-    "chart_ca": "#3fc5d0", "chart_profit": "#5fd0a8", "chart_cost": "#f0b24a",
-    "chart_cost2": "#e58a5c", "chart_other": "#6f8c90",
+    "chart_ca": "#3fc5d0", "chart_profit": "#42d6c2", "chart_cost": "#ff9274",
+    "chart_cost2": "#ffc24a", "chart_other": "#93a2ff",
     "sidebar": "#0f2629", "sidebar_top": "#133034", "sidebar_soft": "#17383c",
     "sidebar_ink": "#e9f2f2", "sidebar_muted": "#88a7aa",
 }
