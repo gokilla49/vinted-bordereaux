@@ -143,8 +143,9 @@ powershell -NoProfile -File packaging\build.ps1
   cliquables avec retour à la ligne (`FlowLayout`), barre d'état dans la colonne de contenu,
   fenêtre min 760×560. Phase C faite : liste des bordereaux responsive et moderne (cartes 2
   étages en étroit, boutons à icônes, corbeille, liseré de catégorie, pills, compteurs en
-  pastilles, états vides illustrés). Reste phases D (Ventes responsive), E (dialogues +
-  micro-interactions), F (recette/release v3.5).
+  pastilles, états vides illustrés) + contraste/lisibilité renforcés (gris `#42565a`, encre
+  `#0e2226`, police 11 pt, sidebar éclaircie, placeholders colorés). Reste phases D (Ventes
+  responsive), E (dialogues + micro-interactions), F (recette/release v3.5).
 - **v3.4 : contrôles modernisés** — boutons (arrondis, survol/appui/focus, primaires avec
   variantes clair/sombre), listes déroulantes et compteurs avec chevrons dessinés et popup
   stylée, cases à cocher personnalisées (QSS + délégué de la liste des bordereaux), champs

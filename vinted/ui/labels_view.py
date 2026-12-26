@@ -215,7 +215,7 @@ class LabelDelegate(QStyledItemDelegate):
     @staticmethod
     def _small(base):
         f = QFont(base)
-        f.setPointSizeF(max(7.5, base.pointSizeF() * 0.82))
+        f.setPointSizeF(max(8.0, base.pointSizeF() * 0.87))
         return f
 
     @staticmethod
@@ -550,10 +550,10 @@ class LabelDelegate(QStyledItemDelegate):
         if not lay["chip"].isNull():
             chip = lay["chip"]
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(theme._mix(c["card"], c["accent"], 0.10)))
+            painter.setBrush(QColor(theme._mix(c["card"], c["accent"], 0.14)))
             painter.drawRoundedRect(QRectF(chip), 10, 10)
             painter.setFont(lay["small"])
-            painter.setPen(QPen(QColor(c["muted"])))
+            painter.setPen(QPen(QColor(c["text"])))
             painter.drawText(chip, int(Qt.AlignmentFlag.AlignCenter), str(row.get("account_label")))
 
         # boutons d'action (icône + libellé, ou icône seule en très étroit)
@@ -580,7 +580,7 @@ class LabelDelegate(QStyledItemDelegate):
             painter.setBrush(QColor(theme._mix(c["card"], c["accent"], 0.16 if not dark else 0.24)))
             painter.drawRoundedRect(QRectF(badge), 11, 11)
             painter.setFont(lay["base"])
-            painter.setPen(QPen(QColor(c["muted"])))
+            painter.setPen(QPen(QColor(c["text"])))
             painter.drawText(badge, int(Qt.AlignmentFlag.AlignCenter), lay["badge_text"])
 
             btn = lay["merge"]

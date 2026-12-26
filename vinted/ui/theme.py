@@ -19,7 +19,7 @@ SPACE = 12
 # Palette « Vinted affirmé » : teal #007782, aqua #00BFAE, ambre #FFB000, corail, fond de page
 # légèrement teinté pour détacher les cartes blanches. Thème sombre : pétrole/anthracite + aqua.
 LIGHT = {
-    "bg": "#eef5f5", "card": "#ffffff", "text": "#10272b", "muted": "#5f7376",
+    "bg": "#eef5f5", "card": "#ffffff", "text": "#0e2226", "muted": "#42565a",
     "line": "#dbe7e8", "line_soft": "#eaf2f2",
     "accent": "#007782", "accent_ink": "#ffffff",
     "accent2": "#00bfae", "accent2_ink": "#00312f",
@@ -33,10 +33,10 @@ LIGHT = {
     "chart_ca": "#6e8b99", "chart_profit": "#007782", "chart_cost": "#2f4858",
     "chart_cost2": "#6e8b99", "chart_other": "#b7cdd2",
     "sidebar": "#006b75", "sidebar_top": "#00808c", "sidebar_soft": "#127c87",
-    "sidebar_ink": "#f1fbfb", "sidebar_muted": "#b5dde0",
+    "sidebar_ink": "#ffffff", "sidebar_muted": "#e3f5f6",
 }
 DARK = {
-    "bg": "#0f1a1c", "card": "#162528", "text": "#e9f2f2", "muted": "#93abad",
+    "bg": "#0f1a1c", "card": "#162528", "text": "#f0f7f7", "muted": "#abc2c4",
     "line": "#263a3e", "line_soft": "#1c2f33",
     "accent": "#3fc5d0", "accent_ink": "#04252a",
     "accent2": "#42d6c2", "accent2_ink": "#032a26",
@@ -49,7 +49,7 @@ DARK = {
     "chart_ca": "#8fa9b8", "chart_profit": "#3fc5d0", "chart_cost": "#5f8194",
     "chart_cost2": "#8fa9b8", "chart_other": "#c2d4da",
     "sidebar": "#0f2629", "sidebar_top": "#133034", "sidebar_soft": "#17383c",
-    "sidebar_ink": "#e9f2f2", "sidebar_muted": "#88a7aa",
+    "sidebar_ink": "#f0f7f7", "sidebar_muted": "#b9d2d4",
 }
 
 # Couleur du liseré de catégorie, par clé renvoyée par vinted.sales.
@@ -85,11 +85,11 @@ def palette(dark=None):
 
 
 def base_font():
-    """Segoe UI Variable si présent, sinon Segoe UI : 10,5 pt (≈ 14 px) pour la lisibilité."""
+    """Segoe UI Variable si présent, sinon Segoe UI : 11 pt (≈ 15 px) pour la lisibilité."""
     font = QFont("Segoe UI Variable Text")
     if not font.exactMatch():
         font = QFont("Segoe UI")
-    font.setPointSizeF(10.5)
+    font.setPointSizeF(11.0)
     return font
 
 
@@ -104,6 +104,7 @@ def apply(app, dark=None):
     pal.setColor(QPalette.ColorRole.Base, QColor(colors["card"]))
     pal.setColor(QPalette.ColorRole.AlternateBase, QColor(colors["line_soft"]))
     pal.setColor(QPalette.ColorRole.Text, QColor(colors["text"]))
+    pal.setColor(QPalette.ColorRole.PlaceholderText, QColor(colors["muted"]))
     pal.setColor(QPalette.ColorRole.Button, QColor(colors["card"]))
     pal.setColor(QPalette.ColorRole.ButtonText, QColor(colors["text"]))
     pal.setColor(QPalette.ColorRole.Highlight, QColor(colors["accent"]))
@@ -386,8 +387,8 @@ def stylesheet(c):
         background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {c['sidebar_top']}, stop:1 {c['sidebar']});
         border: 0;
     }}
-    QLabel#side-brand {{ color: {c['sidebar_ink']}; font-size: 19px; font-weight: 800; }}
-    QLabel#side-sub {{ color: {c['sidebar_muted']}; font-size: 11px; }}
+    QLabel#side-brand {{ color: {c['sidebar_ink']}; font-size: 20px; font-weight: 800; }}
+    QLabel#side-sub {{ color: {c['sidebar_muted']}; font-size: 12px; font-weight: 500; }}
     QPushButton#nav {{
         background: transparent; color: {c['sidebar_muted']}; border: 0; border-radius: 11px;
         padding: 10px 12px; text-align: left; font-weight: 600; font-size: 14px;
@@ -395,6 +396,7 @@ def stylesheet(c):
     QPushButton#nav:hover {{ background: {c['sidebar_soft']}; color: {c['sidebar_ink']}; }}
     QPushButton#nav:checked {{ background: {c['card']}; color: {c['accent']}; }}
     QPushButton#nav:disabled {{ color: {c['sidebar_muted']}; }}
+    QPushButton#nav {{ font-size: 14px; }}
     QPushButton#nav[collapsed="true"] {{ padding: 10px; text-align: center; }}
 
     /* ----- barre supérieure de contenu ----- */

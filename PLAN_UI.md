@@ -63,6 +63,10 @@ avec `demo-vinted-data` (hors dépôt), puis validation visuelle avant la phase 
       « Aucun bordereau pour l'instant »).
 - [x] Test ajouté (`test_labels_list_tall_layout_and_empty_state`) : bascule 2 étages ↔ ligne,
       hit-test des boutons à icônes, états vides — 24 tests au total.
+- [x] Lisibilité renforcée (retour utilisateur) : gris secondaires assombris (`#42565a` clair /
+      `#abc2c4` sombre), texte encre `#0e2226`, police de base 11 pt, petits libellés du délégué
+      agrandis, textes de la barre latérale éclaircis (`#e3f5f6`), pastilles boîte/groupe en
+      texte foncé, couleur des placeholders de champs harmonisée.
 
 ## Phase D — Page Ventes responsive
 - [ ] Grilles adaptatives : KPI 5 → 3 → 2 colonnes ; graphiques 2 → 1 colonne ; « À savoir »
