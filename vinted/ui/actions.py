@@ -68,6 +68,15 @@ def set_tracking(label_id, number=None, carrier=None):
     return True, "Suivi enregistré." if changed else "Rien à changer."
 
 
+def delete_sale(sale_id):
+    """Retire une vente de la liste (les coûts et le reste sont supprimés avec elle)."""
+    db = db_load()
+    if db["sales"].pop(sale_id, None) is None:
+        return False, "Vente introuvable."
+    db_save(db)
+    return True, "Vente retirée."
+
+
 def delete_label(label_id):
     """Retire un bordereau de la liste (et son PDF)."""
     db = db_load()

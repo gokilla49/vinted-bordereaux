@@ -32,15 +32,18 @@ Règle : une phase terminée = tests réels + `CONTEXT.md` à jour + commit + pu
 - [x] `QSettings` : tri, vue compacte, géométrie ; icône de fenêtre
 
 ## Phase 3 — Parité « Ventes & bénéfices »
-- [ ] Lignes enrichies + coûts nullables
-- [ ] 9 KPI + bandeau « N ventes sans coût d'achat »
-- [ ] Période (30 j / 90 j / 12 mois / tout) + granularité (auto / jour / semaine / mois)
-- [ ] Graphiques QPainter : CA/bénéfice, cumul, donut, jour de semaine, heure
-- [ ] « À savoir » + Top 5 articles
-- [ ] Tableau complet : photo, date+heure, badge statut, `listed_at`, point bordereau,
+- [x] Lignes enrichies (`services.sale_rows`) + coûts nullables
+- [x] 9 KPI + bandeau « N ventes sans coût d'achat »
+- [x] Période (30 j / 90 j / 12 mois / tout) + granularité (auto / jour / semaine / mois)
+- [x] Graphiques QPainter (`vinted/ui/charts.py`) : CA/bénéfice, cumul, donut, jour de
+      semaine, heure
+- [x] « À savoir » + Top 5 articles
+- [x] Tableau complet : photo, date+heure, badge statut, `listed_at`, point bordereau,
       filtres Toutes / À compléter / Annulées, suppression avec confirmation
-- [ ] Export CSV (QFileDialog, 12 colonnes identiques au web)
-- [ ] Historique de synchro (30/90/365/3650 j), glisser-déposer `.eml` sur la page Ventes
+- [x] Export CSV (`QFileDialog`, 12 colonnes identiques au web, via `services.sales_csv`)
+- [x] Historique de synchro (30/90/365/3650 j) sur la page Ventes, `.eml` par glisser-déposer
+- Décision utilisateur : le CA, le bénéfice et les graphiques ne comptent **que les ventes
+  confirmées** (l'ancienne page web incluait à tort les ventes en attente).
 
 ## Phase 4 — Réglages & maintenance
 - [ ] « Tout oublier », état complet des boîtes, liste des dossiers après test, aide mot de passe

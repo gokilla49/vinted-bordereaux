@@ -96,8 +96,22 @@ def stylesheet(c):
     """QSS global : formes douces, séparateurs légers, boutons sobres."""
     return f"""
     QWidget {{ background: {c['bg']}; color: {c['text']}; }}
+    QLabel {{ background: transparent; }}
     QLabel#muted, QLabel.muted {{ color: {c['muted']}; }}
     QLabel#thumb {{ background: {c['line_soft']}; border-radius: 8px; }}
+    QPushButton[seg="true"]:checked {{
+        background: {c['accent']}; color: {c['accent_ink']}; border-color: {c['accent']}; font-weight: 600;
+    }}
+    QTableWidget {{
+        background: {c['card']}; border: 0; gridline-color: {c['line_soft']};
+        alternate-background-color: {c['line_soft']};
+    }}
+    QTableWidget::item {{ padding: 4px 6px; }}
+    QTableWidget::item:selected {{ background: {c['ok_bg']}; color: {c['text']}; }}
+    QHeaderView::section {{
+        background: {c['card']}; color: {c['muted']}; border: 0; border-bottom: 1px solid {c['line']};
+        padding: 6px 8px; font-size: 12px; font-weight: 600;
+    }}
     QFrame#card {{ background: {c['card']}; border: 1px solid {c['line']}; border-radius: 10px; }}
     QFrame#header {{ background: {c['card']}; border-bottom: 1px solid {c['line']}; }}
     QPushButton {{

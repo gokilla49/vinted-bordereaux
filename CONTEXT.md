@@ -19,7 +19,7 @@
 | Transporteurs, suivi de colis | `vinted/tracking.py` | `CARRIERS`, laposte/Vinted Go, `tracking_refresh` |
 | Vérification automatique en fond | `vinted/autotracking.py` | cycle horaire, état exposé par `/api/health` |
 | Fenêtre Windows (web) | `vinted/desktop.py` | `pywebview` (WebView2) + `pystray` |
-| Fenêtre Windows **native** (en cours) | `vinted/ui/` | `theme.py`, `main_window.py`, `labels_view.py`, `sales_page.py`, `settings_dialog.py`, `tracking_dialog.py`, `sync.py`, `actions.py`, `photos.py` (vignettes + cache) |
+| Fenêtre Windows **native** (en cours) | `vinted/ui/` | `theme.py`, `main_window.py`, `labels_view.py`, `sales_page.py`, `charts.py` (graphiques QPainter), `settings_dialog.py`, `tracking_dialog.py`, `sync.py`, `actions.py`, `photos.py` (vignettes + cache) |
 | Front | `static/index.html`, `ventes.html`, `settings.js`, `style.css` | 6 catégories, recherche, tri, vue compacte, modale Suivi, réglages |
 | Empaquetage | `packaging/` | `BordereauxVentes.spec`, `installer.iss`, `build.ps1` |
 
@@ -91,4 +91,8 @@ powershell -NoProfile -File packaging\build.ps1
   (vignettes photo `vinted/ui/photos.py` + cache `data/photos/`, chips urgence, preuves
   d'envoi, lien suivi cliquable, fusion de groupe, « Vérifier les suivis », « Ajouter des
   .eml », page transporteur dans le dialog Suivi, `QSettings` tri/compact/géométrie, icône).
-  L'ancienne UI web reste jusqu'à la phase 6.
+  Phase 3 faite : page Ventes complète (9 KPI, période/granularité, 5 graphiques QPainter,
+  « À savoir », Top 5, tableau éditable + filtres + suppression, export CSV, historique de
+  synchro sur l'onglet Ventes). Règle : CA/bénéfice/graphiques = **ventes confirmées
+  uniquement** (l'ancienne page web comptait aussi les ventes en attente). L'ancienne UI web
+  reste jusqu'à la phase 6.

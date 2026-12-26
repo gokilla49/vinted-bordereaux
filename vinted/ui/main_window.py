@@ -28,9 +28,13 @@ APP_TITLE = "Bordereaux & Ventes"
 class _SyncWorker(QThread):
     done = Signal(dict)
 
+    def __init__(self, days=None):
+        super().__init__()
+        self.days = days
+
     def run(self):
         try:
-            self.done.emit(sync_all())
+            self.done.emit(sync_all(days=self.days))
         except Exception as exc:  # ne jamais laisser le fil mourir en silence
             self.done.emit({"ok": False, "message": f"Synchronisation impossible : {exc}"})
 
@@ -134,6 +138,7 @@ class MainWindow(QMainWindow):
 
         outer.addWidget(body, 1)
         self.status = self.statusBar()
+        self._show_page(0)  # onglet actif mis en avant dès le démarrage
         self.refresh()
         self._load_settings()
 
@@ -158,6 +163,13 @@ class MainWindow(QMainWindow):
         self.tab_ventes.clicked.connect(lambda: self._show_page(1))
         lay.addWidget(self.tab_bordereaux)
         lay.addWidget(self.tab_ventes)
+        self.sync_days = QComboBox()
+        self.sync_days.setToolTip("Combien d'historique relire dans ta boîte mail (page Ventes)")
+        for text, days in (("Historique : 90 j", 90), ("Historique : 30 j", 30),
+                           ("Historique : 1 an", 365), ("Historique : tout", 3650)):
+            self.sync_days.addItem(text, days)
+        self.sync_days.setVisible(False)
+        lay.addWidget(self.sync_days)
         lay.addStretch(1)
 
         self.import_btn = QPushButton("Ajouter des .eml")
@@ -229,6 +241,7 @@ class MainWindow(QMainWindow):
         self.tab_ventes.setChecked(index == 1)
         for w in (self.toolbar, self.strip):
             w.setVisible(index == 0)
+        self.sync_days.setVisible(index == 1)
         if index == 1:
             self.sales_page.reload()
         self.tab_bordereaux.setObjectName("primary" if index == 0 else "")
@@ -296,15 +309,22 @@ class MainWindow(QMainWindow):
         self.sync_btn.setEnabled(False)
         self.sync_btn.setText("Synchronisation…")
         self.status.showMessage("Lecture des boîtes mail…")
-        self._sync_worker = _SyncWorker()
+        # l'historique choisi sur la page Ventes ne vaut que pour cette page (comme l'ancienne UI)
+        days = self.sync_days.currentData() if self.stack.currentIndex() == 1 else None
+        self._sync_worker = _SyncWorker(days)
         self._sync_worker.done.connect(self._on_synced)
         self._sync_worker.start()
+
+    def _reload_sales_if_visible(self):
+        if self.stack.currentIndex() == 1:
+            self.sales_page.reload()
 
     def _on_synced(self, result):
         self.sync_btn.setEnabled(True)
         self.sync_btn.setText("Synchroniser les boîtes mail")
         self.status.showMessage(result.get("message") or "Synchronisation terminée.")
         self.refresh()
+        self._reload_sales_if_visible()
 
     def _update_merge(self, count):
         self.merge_btn.setText(f"Fusionner ({count})" if count else "Fusionner")
@@ -356,6 +376,7 @@ class MainWindow(QMainWindow):
             parts.append(f"{len(errors)} indisponible(s)")
         self.status.showMessage(", ".join(parts) + ".")
         self.refresh()
+        self._reload_sales_if_visible()
 
     # ---------- import .eml ----------
     def _import_eml(self):
@@ -368,6 +389,7 @@ class MainWindow(QMainWindow):
         ok, message = actions_import(paths)
         self.status.showMessage(message if ok else "Import impossible.")
         self.refresh()
+        self._reload_sales_if_visible()
 
     # ---------- préférences (tri, vue compacte, géométrie) ----------
     def _load_settings(self):
