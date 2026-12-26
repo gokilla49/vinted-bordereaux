@@ -1,36 +1,54 @@
-"""Thème de l'interface native : palette douce, densité confortable, clair/sombre.
+"""Thème de l'interface native : palette Vinted affirmée (clair/sombre), tokens et icônes.
 
-Un seul endroit pour les couleurs et les espacements : les écrans ne codent jamais une
-couleur en dur, ils utilisent les constantes ci-dessous ou les feuilles de style.
-Les petites icônes vectorielles dessinées (chevrons des listes déroulantes et compteurs,
-coche des cases à cocher) sont générées en PNG dans `data/cache/icones/` selon la palette.
+Un seul endroit pour les couleurs, les rayons, les espacements et les icônes : les écrans
+n'écrivent jamais une couleur en dur. Les icônes sont dessinées par code (QPainter) et mises
+en cache en PNG dans `data/cache/icones/` selon la palette.
 """
-from PySide6.QtCore import QPointF, Qt
-from PySide6.QtGui import (QColor, QFont, QImage, QPainter, QPalette, QPen, QPolygonF)
-from PySide6.QtWidgets import QApplication
+import math
 
-# Palette « Vinted classique » (choix utilisateur) : teal officiel #007782 sur fond blanc et
-# gris très clair, texte encre #15191a (jamais de noir pur). Le thème sombre reprend le même
-# esprit : anthracite neutre + teal éclairci pour rester lisible sur fond foncé.
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import (QColor, QFont, QIcon, QImage, QPainter, QPainterPath, QPalette, QPen,
+                           QPixmap, QPolygonF)
+from PySide6.QtWidgets import QApplication, QGraphicsDropShadowEffect
+
+# ----- tokens de forme -----
+RADIUS = 14          # cartes, panneaux
+RADIUS_CTRL = 11     # boutons, champs, listes déroulantes
+SPACE = 12
+
+# Palette « Vinted affirmé » : teal #007782, aqua #00BFAE, ambre #FFB000, corail, fond de page
+# légèrement teinté pour détacher les cartes blanches. Thème sombre : pétrole/anthracite + aqua.
 LIGHT = {
-    "bg": "#f6f7f8", "card": "#ffffff", "text": "#15191a", "muted": "#5a6566",
-    "line": "#e0e4e8", "line_soft": "#edf2f2",
+    "bg": "#eef5f5", "card": "#ffffff", "text": "#10272b", "muted": "#5f7376",
+    "line": "#dbe7e8", "line_soft": "#eaf2f2",
     "accent": "#007782", "accent_ink": "#ffffff",
-    "ok": "#28865a", "ok_bg": "#e3f4ec",
-    "warn": "#a86500", "warn_bg": "#fff2d4",
-    "bad": "#c23b4b", "bad_bg": "#fde8ea",
-    "urgent": "#d99a1c", "send": "#007782", "transit": "#2b9ca6",
-    "livred": "#4c8fbf", "done": "#28865a", "cancel": "#9aa3a6",
+    "accent2": "#00bfae", "accent2_ink": "#00312f",
+    "highlight": "#ffb000", "highlight_ink": "#3a2800",
+    "ok": "#1e9e6a", "ok_bg": "#dff5ec",
+    "warn": "#a86500", "warn_bg": "#fff1cf",
+    "bad": "#d9434f", "bad_bg": "#fde8ea",
+    "urgent": "#e59a17", "send": "#008a96", "transit": "#00a89c",
+    "livred": "#2f86c4", "done": "#1e9e6a", "cancel": "#93a2a5",
+    "chart_ca": "#007782", "chart_profit": "#00bfae", "chart_cost": "#ffb000",
+    "chart_cost2": "#f08a4b", "chart_other": "#9bb1b3",
+    "sidebar": "#006b75", "sidebar_top": "#00808c", "sidebar_soft": "#127c87",
+    "sidebar_ink": "#f1fbfb", "sidebar_muted": "#b5dde0",
 }
 DARK = {
-    "bg": "#15191a", "card": "#1e2426", "text": "#e9eef0", "muted": "#94a0a3",
-    "line": "#2d3639", "line_soft": "#242c2e",
-    "accent": "#3fb8c4", "accent_ink": "#052226",
-    "ok": "#6fcfae", "ok_bg": "#16312a",
-    "warn": "#f0c05a", "warn_bg": "#332b16",
-    "bad": "#f09098", "bad_bg": "#3a2023",
-    "urgent": "#e8b04a", "send": "#45b5c0", "transit": "#4fc4bb",
-    "livred": "#6ea4d2", "done": "#69c99c", "cancel": "#8b9a9d",
+    "bg": "#0f1a1c", "card": "#162528", "text": "#e9f2f2", "muted": "#93abad",
+    "line": "#263a3e", "line_soft": "#1c2f33",
+    "accent": "#3fc5d0", "accent_ink": "#04252a",
+    "accent2": "#42d6c2", "accent2_ink": "#032a26",
+    "highlight": "#ffc24a", "highlight_ink": "#33240a",
+    "ok": "#5fd0a8", "ok_bg": "#12332a",
+    "warn": "#f2c05a", "warn_bg": "#332b16",
+    "bad": "#f28a93", "bad_bg": "#3a1f24",
+    "urgent": "#f0b24a", "send": "#4fc5d0", "transit": "#52d3c4",
+    "livred": "#6fa8d6", "done": "#5fd0a8", "cancel": "#8ea4a7",
+    "chart_ca": "#3fc5d0", "chart_profit": "#5fd0a8", "chart_cost": "#f0b24a",
+    "chart_cost2": "#e58a5c", "chart_other": "#6f8c90",
+    "sidebar": "#0f2629", "sidebar_top": "#133034", "sidebar_soft": "#17383c",
+    "sidebar_ink": "#e9f2f2", "sidebar_muted": "#88a7aa",
 }
 
 # Couleur du liseré de catégorie, par clé renvoyée par vinted.sales.
@@ -96,7 +114,19 @@ def apply(app, dark=None):
     return colors
 
 
-# ---------- petites icônes dessinées (PNG mis en cache dans data/cache/icones/) ----------
+def add_shadow(widget, blur=30, dy=6, alpha=None):
+    """Ombre douce sous une carte (QGraphicsDropShadowEffect). alpha dépend du thème."""
+    if alpha is None:
+        alpha = 90 if QColor(palette()["bg"]).lightness() < 128 else 34
+    effect = QGraphicsDropShadowEffect(widget)
+    effect.setBlurRadius(blur)
+    effect.setOffset(0, dy)
+    effect.setColor(QColor(8, 40, 44, alpha))
+    widget.setGraphicsEffect(effect)
+    return effect
+
+
+# ---------- icônes dessinées (mises en cache PNG dans data/cache/icones/) ----------
 def _mix(color_a, color_b, ratio):
     """Mélange deux couleurs (ratio 0 → color_a, 1 → color_b)."""
     a, b = QColor(color_a), QColor(color_b)
@@ -104,8 +134,185 @@ def _mix(color_a, color_b, ratio):
     return QColor(blend(a.red(), b.red()), blend(a.green(), b.green()), blend(a.blue(), b.blue())).name()
 
 
-def _write_icon(folder, name, color, size, points, width):
-    """Dessine une polyligne (coordonnées 0..1) en PNG ; renvoie son chemin POSIX ou ""."""
+def _draw_icon(painter, name, size, color):
+    """Dessine une icône au trait (coordonnées normalisées 0..1) dans un carré `size` px."""
+    s = float(size)
+    color = QColor(color)
+    pen = QPen(color)
+    pen.setWidthF(max(1.3, s * 0.085))
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    painter.setPen(pen)
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+
+    def pt(x, y):
+        return QPointF(x * s, y * s)
+
+    def poly(points, closed=False):
+        pts = [pt(x, y) for x, y in points]
+        if closed:
+            pts.append(pts[0])
+        painter.drawPolyline(QPolygonF(pts))
+
+    def line(x1, y1, x2, y2):
+        painter.drawLine(pt(x1, y1), pt(x2, y2))
+
+    def circle(cx, cy, r):
+        painter.drawEllipse(pt(cx, cy), r * s, r * s)
+
+    def rect(x, y, w, h, r=0.07):
+        painter.drawRoundedRect(QRectF(x * s, y * s, w * s, h * s), r * s, r * s)
+
+    def arc(cx, cy, r, a0, a1, steps=20):
+        pts = []
+        for i in range(steps + 1):
+            a = math.radians(a0 + (a1 - a0) * i / steps)
+            pts.append(QPointF((cx + r * math.cos(a)) * s, (cy - r * math.sin(a)) * s))
+        painter.drawPolyline(QPolygonF(pts))
+        return pts
+
+    def head(p_from, p_to, length=0.11, spread=0.62):
+        ang = math.atan2(p_to.y() - p_from.y(), p_to.x() - p_from.x())
+        for da in (-spread, spread):
+            painter.drawLine(p_to, QPointF(p_to.x() + length * s * math.cos(ang + da),
+                                           p_to.y() + length * s * math.sin(ang + da)))
+
+    if name == "chevron-down":
+        poly([(0.24, 0.38), (0.5, 0.64), (0.76, 0.38)])
+    elif name == "chevron-up":
+        poly([(0.24, 0.62), (0.5, 0.36), (0.76, 0.62)])
+    elif name == "chevron-left":
+        poly([(0.62, 0.24), (0.36, 0.5), (0.62, 0.76)])
+    elif name == "chevron-right":
+        poly([(0.38, 0.24), (0.64, 0.5), (0.38, 0.76)])
+    elif name == "check":
+        poly([(0.2, 0.52), (0.42, 0.74), (0.8, 0.28)])
+    elif name == "close":
+        line(0.24, 0.24, 0.76, 0.76)
+        line(0.76, 0.24, 0.24, 0.76)
+    elif name == "search":
+        circle(0.44, 0.44, 0.26)
+        line(0.64, 0.64, 0.83, 0.83)
+    elif name == "plus":
+        line(0.5, 0.22, 0.5, 0.78)
+        line(0.22, 0.5, 0.78, 0.5)
+    elif name == "refresh":
+        a = arc(0.5, 0.5, 0.3, 30, 170)
+        head(a[-2], a[-1])
+        b = arc(0.5, 0.5, 0.3, 210, 350)
+        head(b[-2], b[-1])
+    elif name == "settings":
+        circle(0.5, 0.5, 0.16)
+        for k in range(8):
+            ang = math.radians(k * 45)
+            line(0.5 + 0.27 * math.cos(ang), 0.5 + 0.27 * math.sin(ang),
+                 0.5 + 0.4 * math.cos(ang), 0.5 + 0.4 * math.sin(ang))
+    elif name == "upload":
+        poly([(0.2, 0.62), (0.2, 0.82), (0.8, 0.82), (0.8, 0.62)])
+        line(0.5, 0.7, 0.5, 0.22)
+        poly([(0.34, 0.38), (0.5, 0.22), (0.66, 0.38)])
+    elif name == "shield-check":
+        poly([(0.5, 0.13), (0.8, 0.24), (0.8, 0.5), (0.5, 0.87), (0.2, 0.5), (0.2, 0.24)], closed=True)
+        poly([(0.36, 0.5), (0.47, 0.61), (0.67, 0.39)])
+    elif name == "copy":
+        rect(0.34, 0.36, 0.46, 0.5)
+        poly([(0.26, 0.62), (0.18, 0.62), (0.18, 0.16), (0.62, 0.16), (0.62, 0.26)])
+    elif name == "external":
+        poly([(0.18, 0.34), (0.18, 0.82), (0.66, 0.82), (0.66, 0.66)])
+        line(0.42, 0.58, 0.82, 0.18)
+        poly([(0.58, 0.18), (0.82, 0.18), (0.82, 0.42)])
+    elif name == "layers":
+        poly([(0.5, 0.15), (0.85, 0.37), (0.5, 0.59), (0.15, 0.37)], closed=True)
+        poly([(0.15, 0.58), (0.5, 0.8), (0.85, 0.58)])
+    elif name == "truck":
+        rect(0.12, 0.34, 0.5, 0.36, 0.05)
+        poly([(0.62, 0.44), (0.78, 0.44), (0.88, 0.56), (0.88, 0.7), (0.62, 0.7)])
+        circle(0.31, 0.77, 0.075)
+        circle(0.74, 0.77, 0.075)
+    elif name == "trash":
+        line(0.2, 0.3, 0.8, 0.3)
+        poly([(0.4, 0.3), (0.42, 0.17), (0.58, 0.17), (0.6, 0.3)])
+        poly([(0.28, 0.3), (0.32, 0.85), (0.68, 0.85), (0.72, 0.3)])
+        line(0.43, 0.44, 0.45, 0.72)
+        line(0.57, 0.44, 0.55, 0.72)
+    elif name == "calendar":
+        rect(0.16, 0.27, 0.68, 0.57)
+        line(0.34, 0.16, 0.34, 0.34)
+        line(0.66, 0.16, 0.66, 0.34)
+        line(0.16, 0.45, 0.84, 0.45)
+    elif name == "tag":
+        poly([(0.16, 0.46), (0.46, 0.16), (0.84, 0.16), (0.84, 0.54), (0.54, 0.84)], closed=True)
+        circle(0.64, 0.36, 0.055)
+    elif name == "chart":
+        line(0.26, 0.78, 0.26, 0.5)
+        line(0.5, 0.78, 0.5, 0.28)
+        line(0.74, 0.78, 0.74, 0.42)
+        line(0.14, 0.82, 0.86, 0.82)
+    elif name == "trend":
+        poly([(0.15, 0.68), (0.4, 0.45), (0.56, 0.6), (0.84, 0.3)])
+        poly([(0.66, 0.3), (0.84, 0.3), (0.84, 0.48)])
+    elif name == "wallet":
+        rect(0.14, 0.3, 0.72, 0.5)
+        poly([(0.14, 0.3), (0.7, 0.2), (0.7, 0.3)])
+        circle(0.68, 0.55, 0.06)
+    elif name == "cart":
+        poly([(0.18, 0.34), (0.82, 0.34), (0.74, 0.82), (0.26, 0.82)], closed=True)
+        poly([(0.36, 0.34), (0.38, 0.22), (0.62, 0.22), (0.64, 0.34)])
+    elif name == "clock":
+        circle(0.5, 0.5, 0.34)
+        poly([(0.5, 0.31), (0.5, 0.5), (0.64, 0.58)])
+    elif name == "percent":
+        line(0.24, 0.76, 0.76, 0.24)
+        circle(0.32, 0.32, 0.075)
+        circle(0.68, 0.68, 0.075)
+    elif name == "ban":
+        circle(0.5, 0.5, 0.34)
+        line(0.26, 0.26, 0.74, 0.74)
+    elif name == "inbox":
+        poly([(0.15, 0.58), (0.15, 0.83), (0.85, 0.83), (0.85, 0.58)])
+        poly([(0.15, 0.58), (0.32, 0.28), (0.68, 0.28), (0.85, 0.58)])
+        line(0.36, 0.6, 0.64, 0.6)
+    elif name in ("euro", "euro-sign"):
+        # glyphe € dessiné en texte (net et simple)
+        font = QFont("Segoe UI")
+        font.setBold(True)
+        font.setPixelSize(int(s * 0.62))
+        painter.setFont(font)
+        painter.setPen(QPen(color))
+        painter.drawText(QRectF(0, 0, s, s), int(Qt.AlignmentFlag.AlignCenter), "€")
+    else:  # icône inconnue : petit disque
+        circle(0.5, 0.5, 0.3)
+
+
+_ICON_MEMORY = {}
+
+
+def icon_pixmap(name, color=None, size=20, dark=None):
+    """QPixmap d'une icône dessinée (cache mémoire + fichier PNG 2x dans data/cache/icones/)."""
+    c = palette(dark)
+    color = (color or c["text"]).lstrip("#")
+    key = (name, color, int(size))
+    if key in _ICON_MEMORY:
+        return _ICON_MEMORY[key]
+    pix = QPixmap(int(size) * 2, int(size) * 2)
+    pix.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pix)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    p.scale(2, 2)
+    _draw_icon(p, name, size, "#" + color)
+    p.end()
+    pix.setDevicePixelRatio(2.0)
+    _ICON_MEMORY[key] = pix
+    return pix
+
+
+def icon(name, color=None, size=20, dark=None):
+    """QIcon prêt à l'emploi (boutons, menus, barre latérale)."""
+    return QIcon(icon_pixmap(name, color=color, size=size, dark=dark))
+
+
+def _write_icon(folder, name, color, size):
+    """Génère un PNG exact (pour les sous-contrôles QSS : chevrons, coche)."""
     path = folder / f"{name}-{color.lstrip('#')}.png"
     if path.exists():
         return path.as_posix()
@@ -115,12 +322,7 @@ def _write_icon(folder, name, color, size, points, width):
         img.fill(Qt.GlobalColor.transparent)
         painter = QPainter(img)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        pen = QPen(QColor(color))
-        pen.setWidthF(width)
-        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-        painter.setPen(pen)
-        painter.drawPolyline(QPolygonF([QPointF(x * size, y * size) for x, y in points]))
+        _draw_icon(painter, name, size, color)
         painter.end()
         img.save(str(path), "PNG")
         return path.as_posix()
@@ -132,59 +334,77 @@ def _icons(c):
     from vinted.storage import DATA
 
     folder = DATA / "cache" / "icones"
-    chevron_down = [(0.24, 0.38), (0.50, 0.64), (0.76, 0.38)]
-    chevron_up = [(0.24, 0.62), (0.50, 0.36), (0.76, 0.62)]
-    check = [(0.20, 0.52), (0.42, 0.74), (0.80, 0.28)]
     return {
-        "chevron_down": _write_icon(folder, "chevron-down", c["muted"], 14, chevron_down, 1.8),
-        "chevron_up": _write_icon(folder, "chevron-up", c["muted"], 14, chevron_up, 1.8),
-        "check": _write_icon(folder, "check", c["accent_ink"], 16, check, 2.4),
+        "chevron_down": _write_icon(folder, "chevron-down", c["muted"], 14),
+        "chevron_up": _write_icon(folder, "chevron-up", c["muted"], 14),
+        "check": _write_icon(folder, "check", c["accent_ink"], 16),
     }
 
 
 def stylesheet(c):
-    """QSS global : formes douces, boutons et champs modernes (survol, appui, focus)."""
+    """QSS global v2 : cartes arrondies, boutons dégradés, champs et listes modernes."""
     dark = QColor(c["bg"]).lightness() < 128
     accent = c["accent"]
     accent_fg = c["accent_ink"]
     lighten_target = "#ffffff" if dark else "#000000"
     accent_hover = _mix(accent, lighten_target, 0.14)
     accent_pressed = _mix(accent, lighten_target, 0.24)
+    accent_top = _mix(accent, "#ffffff", 0.12 if not dark else 0.18)
     hover_bg = _mix(c["card"], accent, 0.10)
     pressed_bg = _mix(c["card"], accent, 0.18)
-    soft = _mix(c["card"], accent, 0.12)          # surfaces teintées (sélection, survol)
+    soft = _mix(c["card"], accent, 0.12)
     field_hover = c["cancel"]
+    radius = RADIUS
+    ctrl = RADIUS_CTRL
     icons = _icons(c)
 
-    def img(key, prop="image"):
-        return f'{prop}: url("{icons[key]}");' if icons.get(key) else ""
+    def img(key):
+        return f'image: url("{icons[key]}");' if icons.get(key) else ""
 
     return f"""
     QWidget {{ background: {c['bg']}; color: {c['text']}; }}
     QLabel {{ background: transparent; }}
     QLabel#muted, QLabel.muted {{ color: {c['muted']}; }}
     QLabel#thumb {{ background: {c['line_soft']}; border-radius: 8px; }}
-    QFrame#card {{ background: {c['card']}; border: 1px solid {c['line']}; border-radius: 10px; }}
+    QFrame#card {{ background: {c['card']}; border: 1px solid {c['line']}; border-radius: {radius}px; }}
     QFrame#header {{ background: {c['card']}; border-bottom: 1px solid {c['line']}; }}
+    QFrame#panel {{ background: {c['card']}; border: 1px solid {c['line']}; border-radius: {radius}px; }}
+    QFrame#badge-soft {{ background: {soft}; border-radius: 9px; }}
+
+    /* ----- barre latérale (navigation) ----- */
+    QFrame#sidebar {{
+        background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {c['sidebar_top']}, stop:1 {c['sidebar']});
+        border: 0;
+    }}
+    QLabel#side-brand {{ color: {c['sidebar_ink']}; font-size: 19px; font-weight: 800; }}
+    QLabel#side-sub {{ color: {c['sidebar_muted']}; font-size: 11px; }}
+    QPushButton#nav {{
+        background: transparent; color: {c['sidebar_muted']}; border: 0; border-radius: 11px;
+        padding: 10px 12px; text-align: left; font-weight: 600; font-size: 14px;
+    }}
+    QPushButton#nav:hover {{ background: {c['sidebar_soft']}; color: {c['sidebar_ink']}; }}
+    QPushButton#nav:checked {{ background: {c['card']}; color: {c['accent']}; }}
+    QPushButton#nav:disabled {{ color: {c['sidebar_muted']}; }}
 
     /* ----- boutons ----- */
     QPushButton {{
         background: {c['card']}; color: {c['text']}; border: 1px solid {c['line']};
-        border-radius: 10px; padding: 8px 14px; min-height: 19px; font-weight: 500;
+        border-radius: {ctrl}px; padding: 8px 14px; min-height: 19px; font-weight: 500;
     }}
     QPushButton:hover {{ background: {hover_bg}; border-color: {accent}; }}
     QPushButton:pressed {{ background: {pressed_bg}; border-color: {accent_pressed}; }}
     QPushButton:focus {{ border-color: {accent}; }}
     QPushButton:disabled {{ color: {c['muted']}; background: {c['line_soft']}; border-color: {c['line']}; }}
     QPushButton#primary {{
-        background: {accent}; color: {accent_fg}; border: 1px solid {accent}; font-weight: 600;
+        background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {accent_top}, stop:1 {accent});
+        color: {accent_fg}; border: 1px solid {accent}; font-weight: 600;
     }}
     QPushButton#primary:hover {{ background: {accent_hover}; border-color: {accent_hover}; }}
     QPushButton#primary:pressed {{ background: {accent_pressed}; border-color: {accent_pressed}; }}
     QPushButton#primary:disabled {{
         background: {c['line_soft']}; color: {c['muted']}; border-color: {c['line']};
     }}
-    QPushButton[seg="true"] {{ border-radius: 10px; padding: 7px 13px; min-height: 18px; }}
+    QPushButton[seg="true"] {{ border-radius: {ctrl}px; padding: 7px 13px; min-height: 18px; }}
     QPushButton[seg="true"]:hover {{ background: {hover_bg}; border-color: {accent}; }}
     QPushButton[seg="true"]:checked {{
         background: {accent}; color: {accent_fg}; border-color: {accent}; font-weight: 600;
@@ -195,7 +415,7 @@ def stylesheet(c):
     /* ----- champs, listes déroulantes, compteurs ----- */
     QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QPlainTextEdit, QTextEdit {{
         background: {c['card']}; color: {c['text']}; border: 1px solid {c['line']};
-        border-radius: 10px; padding: 8px 12px; min-height: 19px;
+        border-radius: {ctrl}px; padding: 8px 12px; min-height: 19px;
         selection-background-color: {accent}; selection-color: {accent_fg};
     }}
     QLineEdit:hover, QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover,
@@ -212,7 +432,7 @@ def stylesheet(c):
         width: 32px; border: 0; background: transparent;
     }}
     QComboBox::drop-down:hover {{
-        background: {soft}; border-top-right-radius: 9px; border-bottom-right-radius: 9px;
+        background: {soft}; border-top-right-radius: {ctrl - 1}px; border-bottom-right-radius: {ctrl - 1}px;
     }}
     QComboBox::down-arrow {{ {img('chevron_down')} width: 14px; height: 14px; }}
     QComboBox::down-arrow:on {{ {img('chevron_up')} }}

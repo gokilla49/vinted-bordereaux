@@ -194,11 +194,17 @@ class SalesPage(QWidget):
         grid = QGridLayout()
         grid.setSpacing(10)
         self.kpi = {}
-        specs = [("ca", "Chiffre d'affaires"), ("costs", "Coûts"), ("profit", "Bénéfice net"),
-                 ("margin", "Marge"), ("count", "Ventes"), ("avg", "Panier moyen"),
-                 ("per_sale", "Bénéfice / vente"), ("pending", "En attente"), ("cancelled", "Annulées")]
-        for i, (key, title) in enumerate(specs):
-            card, title_lab, value_lab = self._kpi(title)
+        specs = [("ca", "Chiffre d'affaires", "trend", "accent"),
+                 ("costs", "Coûts", "tag", "highlight"),
+                 ("profit", "Bénéfice net", "wallet", "ok"),
+                 ("margin", "Marge", "percent", "accent2"),
+                 ("count", "Ventes", "cart", "accent"),
+                 ("avg", "Panier moyen", "euro", "accent"),
+                 ("per_sale", "Bénéfice / vente", "chart", "accent2"),
+                 ("pending", "En attente", "clock", "warn"),
+                 ("cancelled", "Annulées", "ban", "bad")]
+        for i, (key, title, icon_name, color_key) in enumerate(specs):
+            card, title_lab, value_lab = self._kpi(title, icon_name, color_key)
             grid.addWidget(card, i // 5, i % 5)
             self.kpi[key] = (card, title_lab, value_lab)
         for col in range(5):
@@ -211,13 +217,13 @@ class SalesPage(QWidget):
         self.chart_mix = DonutChart(eur)
         self.chart_dow = BarChart(count_tick)
         charts = QGridLayout()
-        charts.setSpacing(12)
-        for i, (title, widget) in enumerate([
-                ("Chiffre d'affaires et bénéfice", self.chart_rev),
-                ("Cumul dans le temps", self.chart_cum),
-                ("Où va l'argent ?", self.chart_mix),
-                ("Ventes par jour de la semaine", self.chart_dow)]):
-            charts.addWidget(self._card(title, widget), i // 2, i % 2)
+        charts.setSpacing(14)
+        for i, (title, widget, icon_name, color_key) in enumerate([
+                ("Chiffre d'affaires et bénéfice", self.chart_rev, "chart", "accent"),
+                ("Cumul dans le temps", self.chart_cum, "trend", "accent2"),
+                ("Où va l'argent ?", self.chart_mix, "tag", "highlight"),
+                ("Ventes par jour de la semaine", self.chart_dow, "calendar", "accent")]):
+            charts.addWidget(self._card(title, widget, icon_name, color_key), i // 2, i % 2)
         charts.setColumnStretch(0, 1)
         charts.setColumnStretch(1, 1)
         lay.addLayout(charts)
@@ -239,9 +245,9 @@ class SalesPage(QWidget):
         self.top_lay.setSpacing(6)
         self.chart_hour = BarChart(count_tick)
         low = QGridLayout()
-        low.setSpacing(12)
-        low.addWidget(self._card("Meilleurs articles (bénéfice)", self.top_box), 0, 0)
-        low.addWidget(self._card("Ventes par heure de la journée", self.chart_hour), 0, 1)
+        low.setSpacing(14)
+        low.addWidget(self._card("Meilleurs articles (bénéfice)", self.top_box, "layers", "accent"), 0, 0)
+        low.addWidget(self._card("Ventes par heure de la journée", self.chart_hour, "clock", "accent2"), 0, 1)
         low.setColumnStretch(0, 1)
         low.setColumnStretch(1, 1)
         lay.addLayout(low)
@@ -308,31 +314,53 @@ class SalesPage(QWidget):
         self.reload()
 
     # ---------- construction ----------
-    def _kpi(self, title):
+    def _kpi(self, title, icon_name=None, color_key="accent"):
+        c = self.colors
         box = QFrame()
         box.setObjectName("card")
         lay = QVBoxLayout(box)
-        lay.setContentsMargins(12, 8, 12, 8)
-        lay.setSpacing(2)
+        lay.setContentsMargins(14, 10, 14, 10)
+        lay.setSpacing(4)
+        head = QHBoxLayout()
+        head.setSpacing(6)
+        if icon_name:
+            ic = QLabel()
+            ic.setFixedSize(16, 16)
+            ic.setPixmap(theme.icon_pixmap(icon_name, c.get(color_key, c["accent"]), 16))
+            ic.setStyleSheet("background: transparent;")
+            head.addWidget(ic)
         t = QLabel(title)
         t.setObjectName("muted")
         t.setWordWrap(True)
+        head.addWidget(t, 1)
+        lay.addLayout(head)
         v = QLabel("—")
-        v.setStyleSheet("font-size: 18px; font-weight: 600;")
-        lay.addWidget(t)
+        v.setStyleSheet("font-size: 20px; font-weight: 700;")
         lay.addWidget(v)
+        theme.add_shadow(box, blur=26, dy=5)
         return box, t, v
 
-    def _card(self, title, widget):
+    def _card(self, title, widget, icon_name=None, color_key="accent"):
+        c = self.colors
         box = QFrame()
         box.setObjectName("card")
         lay = QVBoxLayout(box)
-        lay.setContentsMargins(14, 12, 14, 12)
+        lay.setContentsMargins(16, 14, 16, 14)
         lay.setSpacing(8)
+        head = QHBoxLayout()
+        head.setSpacing(8)
+        if icon_name:
+            ic = QLabel()
+            ic.setFixedSize(16, 16)
+            ic.setPixmap(theme.icon_pixmap(icon_name, c.get(color_key, c["accent"]), 16))
+            ic.setStyleSheet("background: transparent;")
+            head.addWidget(ic)
         t = QLabel(title)
         t.setStyleSheet("font-size: 14px; font-weight: 600;")
-        lay.addWidget(t)
+        head.addWidget(t, 1)
+        lay.addLayout(head)
         lay.addWidget(widget)
+        theme.add_shadow(box, blur=28, dy=6)
         return box
 
     # ---------- filtres ----------
@@ -440,15 +468,16 @@ class SalesPage(QWidget):
         }
         for key, value in values.items():
             self.kpi[key][2].setText(value)
+        self.kpi["ca"][2].setStyleSheet("font-size: 20px; font-weight: 700; color: %s;" % c["accent"])
         self.kpi["profit"][2].setStyleSheet(
-            "font-size: 18px; font-weight: 600; color: %s;" % (c["ok"] if profit >= 0 else c["bad"]))
+            "font-size: 20px; font-weight: 700; color: %s;" % (c["ok"] if profit >= 0 else c["bad"]))
         self.kpi["cancelled"][2].setStyleSheet(
-            "font-size: 18px; font-weight: 600;" + (" color: %s;" % c["bad"] if cancelled else ""))
+            "font-size: 20px; font-weight: 700;" + (" color: %s;" % c["bad"] if cancelled else ""))
         self.kpi["pending"][1].setText(f"En attente · {eur(sum(r['price'] for r in pending))}")
         self.kpi["cancelled"][1].setText(f"Annulées · {eur(sum(r['price'] for r in cancelled))}")
-        self.kpi["ca"][0].setStyleSheet("QFrame#card { border: 1px solid %s; border-radius: 10px; background: %s; }"
+        self.kpi["ca"][0].setStyleSheet("QFrame#card { border: 1px solid %s; border-radius: 14px; background: %s; }"
                                         % (c["accent"], c["card"]))
-        self.kpi["profit"][0].setStyleSheet("QFrame#card { border: 1px solid %s; border-radius: 10px; background: %s; }"
+        self.kpi["profit"][0].setStyleSheet("QFrame#card { border: 1px solid %s; border-radius: 14px; background: %s; }"
                                             % (c["accent"], c["card"]))
         self.info.setText(f"{n} vente(s) confirmée(s) sur {len(self.rows)} · coûts saisis : {eur(costs)}")
 
@@ -523,7 +552,8 @@ class SalesPage(QWidget):
         labels = [self._label_of(k, g) for k in keys]
         rev = [bmap[k]["rev"] for k in keys]
         prof = [bmap[k]["profit"] for k in keys]
-        self.chart_rev.set_data(labels, [("Chiffre d'affaires", rev, "muted"), ("Bénéfice", prof, "accent")])
+        self.chart_rev.set_data(labels, [("Chiffre d'affaires", rev, "chart_ca"),
+                                         ("Bénéfice", prof, "chart_profit")])
 
         cr = cp = 0.0
         cum_r, cum_p = [], []
@@ -532,17 +562,18 @@ class SalesPage(QWidget):
             cp += bmap[k]["profit"]
             cum_r.append(cr)
             cum_p.append(cp)
-        self.chart_cum.set_data(labels, [("CA cumulé", cum_r, "muted"), ("Bénéfice cumulé", cum_p, "accent")])
+        self.chart_cum.set_data(labels, [("CA cumulé", cum_r, "chart_ca"),
+                                         ("Bénéfice cumulé", cum_p, "chart_profit")])
 
         buy = sum(r["costs"][0] or 0.0 for r in confirmed)
         ship = sum(r["costs"][1] or 0.0 for r in confirmed)
         oth = sum(r["costs"][2] or 0.0 for r in confirmed)
         prof_total = max(0.0, sum(_profit(r) for r in confirmed))
         self.chart_mix.set_data([
-            ("Coût d'achat", buy, c["urgent"]),
-            ("Livraison", ship, "#b98a5c"),
-            ("Autres frais", oth, "#9aa5ab"),
-            ("Bénéfice", prof_total, c["accent"]),
+            ("Coût d'achat", buy, c["chart_cost"]),
+            ("Livraison", ship, c["chart_cost2"]),
+            ("Autres frais", oth, c["chart_other"]),
+            ("Bénéfice", prof_total, c["chart_profit"]),
         ])
 
         by_dow = [0] * 7
@@ -552,7 +583,7 @@ class SalesPage(QWidget):
             by_h[r["sold_dt"].hour] += 1
         self.chart_dow.set_data(["Lun.", "Mar.", "Mer.", "Jeu.", "Ven.", "Sam.", "Dim."],
                                 [("Ventes", by_dow, "accent")])
-        self.chart_hour.set_data([f"{h} h" for h in range(24)], [("Ventes", by_h, "accent")])
+        self.chart_hour.set_data([f"{h} h" for h in range(24)], [("Ventes", by_h, "accent2")])
 
     # ---------- « À savoir » ----------
     def _render_insights(self):

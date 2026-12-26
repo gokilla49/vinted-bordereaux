@@ -132,6 +132,11 @@ powershell -NoProfile -File packaging\build.ps1
   `VINTED_NO_UPDATE_CHECK=1` (tests).
 
 ## 6. État
+- **Refonte UI en cours (v3.5, plan détaillé dans `PLAN_UI.md`)** : style « Vinted affirmé »,
+  barre latérale gauche, responsive jusqu'à 760 px, livrée phase par phase avec démo relancée.
+  Phase A faite : palette v2 (fond teinté, aqua/ambre, tokens), QSS v2 (cartes radius 14,
+  boutons dégradés), bibliothèque d'icônes dessinées (`theme.icon`), ombres, KPI/graphiques Ventes
+  colorés + icônes. Styles `QFrame#sidebar` / `QPushButton#nav` prêts pour la phase B.
 - **v3.4 : contrôles modernisés** — boutons (arrondis, survol/appui/focus, primaires avec
   variantes clair/sombre), listes déroulantes et compteurs avec chevrons dessinés et popup
   stylée, cases à cocher personnalisées (QSS + délégué de la liste des bordereaux), champs
