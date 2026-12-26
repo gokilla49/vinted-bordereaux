@@ -18,6 +18,7 @@ from vinted import sales, services
 from vinted.storage import CONFIRM_DELAY_DAYS, db_load, db_save
 from vinted.ui import actions, theme
 from vinted.ui.charts import BarChart, DonutChart, LineChart
+from vinted.ui.flow_layout import FlowLayout
 from vinted.ui.photos import photo_cache, rounded_pixmap
 
 COST_FIELDS = services.COST_FIELDS
@@ -112,6 +113,7 @@ def _profit(r):
 def _seg_buttons(parent, items, on_pick, current):
     """Petit groupe de boutons segmentés (un seul coché à la fois)."""
     row = QHBoxLayout()
+    row.setContentsMargins(0, 0, 0, 0)
     row.setSpacing(4)
     group = QButtonGroup(parent)
     group.setExclusive(True)
@@ -140,6 +142,7 @@ class SalesPage(QWidget):
         self.gran = "auto"
         self.only_todo = False
         self.only_cancel = False
+        self._bp = None  # paliers responsive courants (kpi / charts / insights / low / table_narrow)
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -154,35 +157,47 @@ class SalesPage(QWidget):
         lay.setContentsMargins(0, 0, 10, 8)
         lay.setSpacing(12)
 
-        # ----- outils : période, granularité, export -----
+        # ----- outils : période, granularité (flux repliable), export -----
+        c = self.colors
         tools = QHBoxLayout()
         tools.setSpacing(8)
+        tools_host = QWidget()
+        tools_flow = FlowLayout(tools_host, margin=0, h_spacing=10, v_spacing=8)
         row_p, self.period_btns, self._period_group = _seg_buttons(
             self, [("30 jours", "30"), ("90 jours", "90"), ("12 mois", "365"), ("Tout", "all")],
             self._set_period, self.period)
-        tools.addLayout(row_p)
-        tools.addSpacing(10)
+        self.period_host = QWidget()
+        self.period_host.setLayout(row_p)
+        tools_flow.addWidget(self.period_host)
         row_g, self.gran_btns, self._gran_group = _seg_buttons(
             self, [("Auto", "auto"), ("Jour", "day"), ("Semaine", "week"), ("Mois", "month")],
             self._set_gran, self.gran)
-        tools.addLayout(row_g)
-        tools.addStretch(1)
+        self.gran_host = QWidget()
+        self.gran_host.setLayout(row_g)
+        tools_flow.addWidget(self.gran_host)
+        tools.addWidget(tools_host, 1)
         export = QPushButton("Exporter en CSV")
+        export.setIcon(theme.icon("external", c["text"], 15))
         export.clicked.connect(self.export_csv)
-        tools.addWidget(export)
+        tools.addWidget(export, 0, Qt.AlignmentFlag.AlignTop)
         lay.addLayout(tools)
 
         # ----- bandeau « ventes sans coût d'achat » -----
         self.banner = QFrame()
         self.banner.setObjectName("banner")
-        self.banner.setStyleSheet("QFrame#banner { background: %s; border: 1px solid %s; border-radius: 10px; }"
-                                  % (self.colors["warn_bg"], self.colors["warn"]))
+        self.banner.setStyleSheet("QFrame#banner { background: %s; border: 1px solid %s; border-radius: 12px; }"
+                                  % (c["warn_bg"], c["warn"]))
         bl = QHBoxLayout(self.banner)
-        bl.setContentsMargins(12, 8, 12, 8)
+        bl.setContentsMargins(14, 9, 14, 9)
         bl.setSpacing(10)
+        self.banner_icon = QLabel()
+        self.banner_icon.setFixedSize(18, 18)
+        self.banner_icon.setPixmap(theme.icon_pixmap("clock", c["warn"], 18))
+        self.banner_icon.setStyleSheet("background: transparent;")
+        bl.addWidget(self.banner_icon)
         self.banner_label = QLabel("")
         self.banner_label.setWordWrap(True)
-        self.banner_label.setStyleSheet("background: transparent; color: %s; font-weight: 600;" % self.colors["warn"])
+        self.banner_label.setStyleSheet("background: transparent; color: %s; font-weight: 600;" % c["warn"])
         bl.addWidget(self.banner_label, 1)
         self.banner_btn = QPushButton("Compléter")
         self.banner_btn.clicked.connect(self._goto_todo)
@@ -190,10 +205,11 @@ class SalesPage(QWidget):
         self.banner.setVisible(False)
         lay.addWidget(self.banner)
 
-        # ----- KPI (9 cartes) -----
-        grid = QGridLayout()
-        grid.setSpacing(10)
+        # ----- KPI (9 cartes, grille adaptative) -----
+        self.kpi_grid = QGridLayout()
+        self.kpi_grid.setSpacing(10)
         self.kpi = {}
+        self._kpi_order = []
         specs = [("ca", "Chiffre d'affaires", "trend", "accent"),
                  ("costs", "Coûts", "tag", "highlight"),
                  ("profit", "Bénéfice net", "wallet", "ok"),
@@ -203,34 +219,31 @@ class SalesPage(QWidget):
                  ("per_sale", "Bénéfice / vente", "chart", "accent2"),
                  ("pending", "En attente", "clock", "warn"),
                  ("cancelled", "Annulées", "ban", "bad")]
-        for i, (key, title, icon_name, color_key) in enumerate(specs):
+        for key, title, icon_name, color_key in specs:
             card, title_lab, value_lab = self._kpi(title, icon_name, color_key)
-            grid.addWidget(card, i // 5, i % 5)
             self.kpi[key] = (card, title_lab, value_lab)
-        for col in range(5):
-            grid.setColumnStretch(col, 1)
-        lay.addLayout(grid)
+            self._kpi_order.append(key)
+        lay.addLayout(self.kpi_grid)
 
-        # ----- 4 graphiques du haut -----
+        # ----- 4 graphiques du haut (grille adaptative) -----
         self.chart_rev = BarChart(eur_tick)
         self.chart_cum = LineChart(eur_tick)
         self.chart_mix = DonutChart(eur)
         self.chart_dow = BarChart(count_tick)
-        charts = QGridLayout()
-        charts.setSpacing(14)
-        for i, (title, widget, icon_name, color_key) in enumerate([
+        self._chart_cards = []
+        for title, widget, icon_name, color_key in [
                 ("Chiffre d'affaires et bénéfice", self.chart_rev, "chart", "accent"),
                 ("Cumul dans le temps", self.chart_cum, "trend", "accent2"),
                 ("Où va l'argent ?", self.chart_mix, "tag", "highlight"),
-                ("Ventes par jour de la semaine", self.chart_dow, "calendar", "accent")]):
-            charts.addWidget(self._card(title, widget, icon_name, color_key), i // 2, i % 2)
-        charts.setColumnStretch(0, 1)
-        charts.setColumnStretch(1, 1)
-        lay.addLayout(charts)
+                ("Ventes par jour de la semaine", self.chart_dow, "calendar", "accent")]:
+            self._chart_cards.append(self._card(title, widget, icon_name, color_key))
+        self.charts_grid = QGridLayout()
+        self.charts_grid.setSpacing(14)
+        lay.addLayout(self.charts_grid)
 
         # ----- À savoir -----
         t = QLabel("À savoir")
-        t.setStyleSheet("font-size: 15px; font-weight: 600;")
+        t.setStyleSheet("font-size: 16px; font-weight: 700;")
         lay.addWidget(t)
         self.insights_host = QWidget()
         self.insights_grid = QGridLayout(self.insights_host)
@@ -238,19 +251,19 @@ class SalesPage(QWidget):
         self.insights_grid.setSpacing(10)
         lay.addWidget(self.insights_host)
 
-        # ----- meilleurs articles + ventes par heure -----
+        # ----- meilleurs articles + ventes par heure (grille adaptative) -----
         self.top_box = QWidget()
         self.top_lay = QVBoxLayout(self.top_box)
         self.top_lay.setContentsMargins(0, 0, 0, 0)
         self.top_lay.setSpacing(6)
         self.chart_hour = BarChart(count_tick)
-        low = QGridLayout()
-        low.setSpacing(14)
-        low.addWidget(self._card("Meilleurs articles (bénéfice)", self.top_box, "layers", "accent"), 0, 0)
-        low.addWidget(self._card("Ventes par heure de la journée", self.chart_hour, "clock", "accent2"), 0, 1)
-        low.setColumnStretch(0, 1)
-        low.setColumnStretch(1, 1)
-        lay.addLayout(low)
+        self._low_cards = [
+            self._card("Meilleurs articles (bénéfice)", self.top_box, "layers", "accent"),
+            self._card("Ventes par heure de la journée", self.chart_hour, "clock", "accent2"),
+        ]
+        self.low_grid = QGridLayout()
+        self.low_grid.setSpacing(14)
+        lay.addLayout(self.low_grid)
 
         # ----- tableau « Mes ventes » -----
         self.table_card = QFrame()
@@ -290,6 +303,7 @@ class SalesPage(QWidget):
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.DoubleClicked
                                    | QAbstractItemView.EditTrigger.EditKeyPressed)
         self.table.setShowGrid(False)
+        self.table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         hh = self.table.horizontalHeader()
         hh.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         for col in range(1, 11):
@@ -304,6 +318,7 @@ class SalesPage(QWidget):
         self.info.setWordWrap(True)
         foot.addWidget(self.info, 1)
         reload_btn = QPushButton("Rafraîchir")
+        reload_btn.setIcon(theme.icon("refresh", c["text"], 15))
         reload_btn.clicked.connect(self.reload)
         foot.addWidget(reload_btn)
         tl.addLayout(foot)
@@ -311,7 +326,51 @@ class SalesPage(QWidget):
         lay.addStretch(1)
 
         photo_cache().loaded.connect(self._on_photo_loaded)
+        self._apply_responsive()
         self.reload()
+
+    # ---------- responsive ----------
+    def _content_width(self):
+        width = self.scroll.viewport().width() if hasattr(self, "scroll") else self.width()
+        if width < 200:
+            width = max(200, self.width())
+        return width
+
+    def _apply_responsive(self, width=None):
+        """Recalcule les grilles (KPI, graphiques, À savoir) et les colonnes du tableau."""
+        width = self._content_width() if width is None else width
+        bp = {
+            "kpi": 5 if width >= 980 else 3 if width >= 720 else 2,
+            "charts": 2 if width >= 860 else 1,
+            "insights": 2 if width >= 760 else 1,
+            "low": 2 if width >= 860 else 1,
+            "table_narrow": width < 780,
+        }
+        if bp == getattr(self, "_bp", None):
+            return
+        old = getattr(self, "_bp", None)
+        self._bp = bp
+        self._regrid(self.kpi_grid, [self.kpi[key][0] for key in self._kpi_order], bp["kpi"])
+        self._regrid(self.charts_grid, self._chart_cards, bp["charts"])
+        self._regrid(self.low_grid, self._low_cards, bp["low"])
+        for col in (8, 9):  # « Mis en vente le » et « Bord. » masquées en fenêtre étroite
+            self.table.setColumnHidden(col, bp["table_narrow"])
+        if old is None or old.get("insights") != bp["insights"]:
+            if self.rows is not None:
+                self._render_insights()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._apply_responsive()
+
+    @staticmethod
+    def _regrid(grid, widgets, cols):
+        while grid.count():
+            grid.takeAt(0)
+        for i, widget in enumerate(widgets):
+            grid.addWidget(widget, i // cols, i % cols)
+        for col in range(5):
+            grid.setColumnStretch(col, 1 if col < cols else 0)
 
     # ---------- construction ----------
     def _kpi(self, title, icon_name=None, color_key="accent"):
@@ -319,23 +378,27 @@ class SalesPage(QWidget):
         box = QFrame()
         box.setObjectName("card")
         lay = QVBoxLayout(box)
-        lay.setContentsMargins(14, 10, 14, 10)
-        lay.setSpacing(4)
+        lay.setContentsMargins(14, 11, 14, 11)
+        lay.setSpacing(6)
         head = QHBoxLayout()
-        head.setSpacing(6)
+        head.setSpacing(8)
         if icon_name:
+            col = c.get(color_key, c["accent"])
+            dark = QColor(c["bg"]).lightness() < 128
             ic = QLabel()
-            ic.setFixedSize(16, 16)
-            ic.setPixmap(theme.icon_pixmap(icon_name, c.get(color_key, c["accent"]), 16))
-            ic.setStyleSheet("background: transparent;")
-            head.addWidget(ic)
+            ic.setFixedSize(28, 28)
+            ic.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            ic.setPixmap(theme.icon_pixmap(icon_name, col, 16))
+            ic.setStyleSheet("background: %s; border-radius: 8px;"
+                             % theme._mix(c["card"], col, 0.16 if not dark else 0.28))
+            head.addWidget(ic, 0, Qt.AlignmentFlag.AlignTop)
         t = QLabel(title)
         t.setObjectName("muted")
         t.setWordWrap(True)
         head.addWidget(t, 1)
         lay.addLayout(head)
         v = QLabel("—")
-        v.setStyleSheet("font-size: 20px; font-weight: 700;")
+        v.setStyleSheet("font-size: 21px; font-weight: 700;")
         lay.addWidget(v)
         theme.add_shadow(box, blur=26, dy=5)
         return box, t, v
@@ -453,7 +516,7 @@ class SalesPage(QWidget):
         if todo:
             plur = "s" if len(todo) > 1 else ""
             self.banner_label.setText(
-                f"⚠ {len(todo)} vente{plur} sans coût d'achat renseigné : le bénéfice affiché est surestimé.")
+                f"{len(todo)} vente{plur} sans coût d'achat renseigné : le bénéfice affiché est surestimé.")
 
         values = {
             "ca": eur(rev),
@@ -468,11 +531,11 @@ class SalesPage(QWidget):
         }
         for key, value in values.items():
             self.kpi[key][2].setText(value)
-        self.kpi["ca"][2].setStyleSheet("font-size: 20px; font-weight: 700; color: %s;" % c["accent"])
+        self.kpi["ca"][2].setStyleSheet("font-size: 21px; font-weight: 700; color: %s;" % c["accent"])
         self.kpi["profit"][2].setStyleSheet(
-            "font-size: 20px; font-weight: 700; color: %s;" % (c["ok"] if profit >= 0 else c["bad"]))
+            "font-size: 21px; font-weight: 700; color: %s;" % (c["ok"] if profit >= 0 else c["bad"]))
         self.kpi["cancelled"][2].setStyleSheet(
-            "font-size: 20px; font-weight: 700;" + (" color: %s;" % c["bad"] if cancelled else ""))
+            "font-size: 21px; font-weight: 700;" + (" color: %s;" % c["bad"] if cancelled else ""))
         self.kpi["pending"][1].setText(f"En attente · {eur(sum(r['price'] for r in pending))}")
         self.kpi["cancelled"][1].setText(f"Annulées · {eur(sum(r['price'] for r in cancelled))}")
         self.kpi["ca"][0].setStyleSheet("QFrame#card { border: 1px solid %s; border-radius: 14px; background: %s; }"
@@ -708,9 +771,11 @@ class SalesPage(QWidget):
             b.setStyleSheet("background: transparent;")
             card_lay.addWidget(t)
             card_lay.addWidget(b)
-            self.insights_grid.addWidget(card, i // 2, i % 2)
-        self.insights_grid.setColumnStretch(0, 1)
-        self.insights_grid.setColumnStretch(1, 1)
+            cols = max(1, (self._bp or {}).get("insights", 2))
+            self.insights_grid.addWidget(card, i // cols, i % cols)
+        cols = max(1, (self._bp or {}).get("insights", 2))
+        for col in range(2):
+            self.insights_grid.setColumnStretch(col, 1 if col < cols else 0)
 
     # ---------- meilleurs articles ----------
     def _render_top(self):

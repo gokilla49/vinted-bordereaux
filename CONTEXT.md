@@ -27,7 +27,7 @@
 | Fenêtre native | `vinted/ui/main_window.py` | fenêtre, **barre latérale** (`sidebar.py`) + barre supérieure responsive (menu ⋯ en étroit), page Bordereaux (toolbar 2 rangées, chips de catégories cliquables via `flow_layout.py`), tray, instance unique (`data/app.lock`), suivi auto annoncé, synchro auto des mails (`_maybe_auto_sync`), bannière « mise à jour disponible », raccourcis clavier, journal, `run()` |
 | Barre latérale / flux | `vinted/ui/sidebar.py`, `flow_layout.py` | nav teal dégradée (étendue 226 px / icônes 68 px < 1080 px), `FlowLayout` (retour à la ligne des chips) |
 | Liste des bordereaux | `vinted/ui/labels_view.py` | **virtualisée** : `_LabelsModel` (modèle plat catégorie → groupe → ligne) + `LabelDelegate` (peinture QPainter + hit-test : case, boutons à icônes, lien, fusion de groupe) ; mode ligne (≥ 760 px) ↔ carte 2 étages (< 760 px) ↔ boutons icônes seules (< 520 px) ; liseré de catégorie, pills, états vides illustrés ; filtre catégorie, recherche, tri, compact |
-| Page Ventes & bénéfices | `vinted/ui/sales_page.py` | KPI, période/granularité, tableau éditable, filtres, « À savoir », export CSV |
+| Page Ventes & bénéfices | `vinted/ui/sales_page.py` | KPI, période/granularité (FlowLayout), tableau éditable, filtres, « À savoir », export CSV ; responsive : KPI 5/3/2 colonnes, graphiques et insights 2→1 colonne, colonnes secondaires masquées < 780 px |
 | Graphiques natifs | `vinted/ui/charts.py` | `BarChart`, `LineChart`, `DonutChart` (QPainter) |
 | Vignettes photos | `vinted/ui/photos.py` | `PhotoCache` (réseau asynchrone + cache `data/photos/`), `Thumb`, `rounded_pixmap` ; le délégué de la liste et la page Ventes dessinent via le cache |
 | Dialogues | `vinted/ui/settings_dialog.py`, `tracking_dialog.py` | réglages (boîtes, suivi auto, synchro auto des mails, redémarrage), suivi d'un colis (« Copier », « Ouvrir + marquer envoyé » pour les transporteurs sans suivi public) |
@@ -144,8 +144,11 @@ powershell -NoProfile -File packaging\build.ps1
   fenêtre min 760×560. Phase C faite : liste des bordereaux responsive et moderne (cartes 2
   étages en étroit, boutons à icônes, corbeille, liseré de catégorie, pills, compteurs en
   pastilles, états vides illustrés) + contraste/lisibilité renforcés (gris `#42565a`, encre
-  `#0e2226`, police 11 pt, sidebar éclaircie, placeholders colorés). Reste phases D (Ventes
-  responsive), E (dialogues + micro-interactions), F (recette/release v3.5).
+  `#0e2226`, police 11 pt, sidebar éclaircie, placeholders colorés). Phase D faite : page
+  Ventes responsive (KPI 5/3/2 colonnes, graphiques et insights 2→1 colonne, outils en
+  FlowLayout, colonnes secondaires du tableau masquées < 780 px, pastilles d'icônes KPI,
+  bandeau ambre avec icône). Reste phase E (dialogues + micro-interactions) et F
+  (recette/release v3.5).
 - **v3.4 : contrôles modernisés** — boutons (arrondis, survol/appui/focus, primaires avec
   variantes clair/sombre), listes déroulantes et compteurs avec chevrons dessinés et popup
   stylée, cases à cocher personnalisées (QSS + délégué de la liste des bordereaux), champs

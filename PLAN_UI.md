@@ -69,10 +69,17 @@ avec `demo-vinted-data` (hors dépôt), puis validation visuelle avant la phase 
       texte foncé, couleur des placeholders de champs harmonisée.
 
 ## Phase D — Page Ventes responsive
-- [ ] Grilles adaptatives : KPI 5 → 3 → 2 colonnes ; graphiques 2 → 1 colonne ; « À savoir »
-      2 → 1 colonne ; FlowLayout pour période/granularité/filtres/export.
-- [ ] Tableau : colonnes secondaires masquées en étroit + défilement horizontal propre.
-- [ ] Finitions cartes (valeurs, badges, bandeau ambre).
+- [x] Grilles adaptatives (`SalesPage._apply_responsive` sur `resizeEvent`) : KPI 5 colonnes
+      (≥ 980 px) → 3 (≥ 720) → 2 ; graphiques 2 → 1 (seuil 860) ; « À savoir » 2 → 1 (seuil
+      760) ; meilleurs articles + heures 2 → 1 (seuil 860).
+- [x] Barre période/granularité dans un `FlowLayout` (passe à la ligne), bouton Exporter en CSV
+      à droite avec icône.
+- [x] Tableau : colonnes « Mis en vente le » et « Bord. » masquées sous 780 px, défilement
+      horizontal propre, bouton Rafraîchir avec icône.
+- [x] Finitions cartes : pastille d'icône colorée 28 px dans les KPI, valeur 21 px, bandeau
+      ambre avec icône horloge (plus de « ⚠ » texte), titres de section renforcés.
+- [x] Test ajouté (`test_sales_page_responsive_layouts_and_table`) : bascule 5/3/2 colonnes,
+      2/1 graphiques, 2/1 insights, masquage des colonnes à 800 px et retour large — 25 tests.
 
 ## Phase E — Dialogues & micro-interactions
 - [ ] Réglages : 1 colonne en étroit, liste des boîtes en cartes, scroll, hiérarchie.

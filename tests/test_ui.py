@@ -274,6 +274,76 @@ def test_spinbox_up_increments_and_down_decrements(ui_app):
     spin.close()
 
 
+def test_sales_page_responsive_layouts_and_table(ui_app):
+    now = datetime.now()
+    db = storage.db_load()
+    add_account(db)
+    db["labels"]["l1"] = make_label("l1", article="PULL ROUGE", transaction="t1",
+                                    mail_date=now - timedelta(days=1), deadline=now + timedelta(days=3))
+    make_completed(db, "t1", 20.0, when=now - timedelta(days=1))
+    db["sales"]["s1"] = make_sale("s1", article="PULL ROUGE", price=20.0,
+                                  sold_at=now - timedelta(days=2), cost_purchase=5.0)
+    db["sales"]["s2"] = make_sale("s2", article="ROBE", price=30.0, sold_at=now - timedelta(days=1))
+    db["sales"]["s3"] = make_sale("s3", article="MANTEAU", price=40.0, sold_at=now - timedelta(days=20))
+    storage.db_save(db)
+
+    import vinted.ui.main_window as mw
+
+    def settle():
+        for _ in range(4):
+            ui_app.processEvents()
+
+    def pos(grid, widget):
+        return grid.getItemPosition(grid.indexOf(widget))[:2]
+
+    win = mw.MainWindow()
+    win.resize(1320, 900)
+    win.show()
+    win._show_page(1)
+    settle()
+    page = win.sales_page
+    assert page._bp["kpi"] == 5 and page._bp["charts"] == 2
+    assert page._bp["insights"] == 2 and page._bp["table_narrow"] is False
+    assert pos(page.kpi_grid, page.kpi["ca"][0]) == (0, 0)
+    assert pos(page.kpi_grid, page.kpi["count"][0]) == (0, 4)
+    assert pos(page.kpi_grid, page.kpi["avg"][0]) == (1, 0)
+    assert pos(page.charts_grid, page._chart_cards[1]) == (0, 1)
+    assert not page.table.isColumnHidden(8) and not page.table.isColumnHidden(9)
+
+    # medium (1020) : barre latérale repliée, 3 colonnes KPI, 2 graphiques
+    win.resize(1020, 900)
+    win._show_page(1)
+    settle()
+    assert page._bp["kpi"] == 3 and page._bp["charts"] == 2 and page._bp["insights"] == 2
+    assert pos(page.kpi_grid, page.kpi["count"][0]) == (1, 1)
+    assert pos(page.kpi_grid, page.kpi["avg"][0]) == (1, 2)
+
+    # narrow (800) : 2 colonnes KPI, 1 graphique par ligne, 1 insight par ligne,
+    # colonnes secondaires du tableau masquées
+    win.resize(800, 900)
+    win._show_page(1)
+    settle()
+    assert page._bp["kpi"] == 2 and page._bp["charts"] == 1
+    assert page._bp["insights"] == 1 and page._bp["table_narrow"] is True
+    assert pos(page.kpi_grid, page.kpi["avg"][0]) == (2, 1)
+    assert pos(page.charts_grid, page._chart_cards[1]) == (1, 0)
+    assert page.table.isColumnHidden(8) and page.table.isColumnHidden(9)
+    assert not page.table.isColumnHidden(0)
+    cards = [page.insights_grid.itemAt(i).widget() for i in range(page.insights_grid.count())]
+    assert cards and pos(page.insights_grid, cards[0]) == (0, 0)
+    if len(cards) > 1:
+        assert pos(page.insights_grid, cards[1]) == (1, 0)
+
+    # retour large : tout se remet en place
+    win.resize(1320, 900)
+    win._show_page(1)
+    settle()
+    assert page._bp["kpi"] == 5 and page._bp["charts"] == 2
+    assert not page.table.isColumnHidden(8)
+    win._force_quit = True
+    win.close()
+
+
 def test_settings_dialog_auto_sync_and_tracking(ui_app):
     db = storage.db_load()
     accounts.upsert_account(db, {"label": "Vinted A", "host": "mail.infomaniak.com", "port": 993,
