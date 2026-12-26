@@ -207,7 +207,7 @@ class SalesPage(QWidget):
 
         # ----- KPI (9 cartes, grille adaptative) -----
         self.kpi_grid = QGridLayout()
-        self.kpi_grid.setSpacing(10)
+        self.kpi_grid.setSpacing(14)
         self.kpi = {}
         self._kpi_order = []
         specs = [("ca", "Chiffre d'affaires", "trend", "accent"),
@@ -400,7 +400,7 @@ class SalesPage(QWidget):
         v = QLabel("—")
         v.setStyleSheet("font-size: 21px; font-weight: 700;")
         lay.addWidget(v)
-        theme.add_shadow(box, blur=26, dy=5)
+        theme.add_shadow(box, blur=18, dy=4)
         return box, t, v
 
     def _card(self, title, widget, icon_name=None, color_key="accent"):

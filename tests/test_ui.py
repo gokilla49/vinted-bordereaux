@@ -107,17 +107,29 @@ def test_sidebar_navigation_responsive_and_category_filter(ui_app):
     assert win.sidebar.collapsed is False and win.sidebar.width() == sidebar_mod.EXPANDED_WIDTH
     assert not win.import_btn.isHidden() and not win.track_btn.isHidden() and win.more_btn.isHidden()
     assert win.page_title.text() == "Bordereaux"
+    # « & » doublé dans le bouton de navigation (sinon Qt le transforme en raccourci clavier)
+    assert win.sidebar._nav[1][0].text() == "Ventes && bénéfices"
+    assert win.account_box.minimumWidth() >= 180 and win.sort.minimumWidth() >= 180
 
     # navigation par la barre latérale
     win.sidebar._nav[1][0].click()
     ui_app.processEvents()
     assert win.stack.currentIndex() == 1 and win.page_title.text() == "Ventes & bénéfices"
     assert not win.sync_days.isHidden() and win.toolbar.isHidden() and win.strip.isHidden()
+    assert win.sort.currentText() == "Plus urgent"
+    assert win.sync_btn.text() == "Synchroniser les mails"
+
+    # 1100 px : barre latérale déjà repliée, sinon le titre et les actions se chevauchent
+    win.resize(1100, 700)
+    ui_app.processEvents()
+    assert win.sidebar.collapsed is True and win.sidebar.width() == sidebar_mod.COLLAPSED_WIDTH
+    assert win.sync_btn.text() == "Synchroniser"
 
     # repli en fenêtre étroite : barre latérale en icônes, actions secondaires dans ⋯
     win.resize(860, 700)
     ui_app.processEvents()
     assert win.sidebar.collapsed is True and win.sidebar.width() == sidebar_mod.COLLAPSED_WIDTH
+    assert win.sidebar._nav[1][0].text() == ""
     assert win.import_btn.isHidden() and win.track_btn.isHidden() and not win.more_btn.isHidden()
     assert win.page_sub.isHidden() and win.sel_label.isHidden()
 

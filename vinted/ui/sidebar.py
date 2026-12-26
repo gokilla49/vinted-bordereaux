@@ -89,7 +89,8 @@ class Sidebar(QFrame):
         lay.addSpacing(18)
 
         for index, label, icon_name in ((0, "Bordereaux", "inbox"), (1, "Ventes & bénéfices", "trend")):
-            btn = QPushButton(label)
+            # « & » doit être doublé dans un QPushButton, sinon Qt le mange (raccourci clavier)
+            btn = QPushButton(label.replace("&", "&&"))
             btn.setObjectName("nav")
             btn.setCheckable(True)
             btn.setAutoExclusive(True)
@@ -139,7 +140,7 @@ class Sidebar(QFrame):
         self.setFixedWidth(COLLAPSED_WIDTH if collapsed else EXPANDED_WIDTH)
         self.brand.set_collapsed(collapsed)
         for btn, label, _icon in self._nav:
-            btn.setText("" if collapsed else label)
+            btn.setText("" if collapsed else label.replace("&", "&&"))
             btn.setToolTip(label if collapsed else "")
             btn.setProperty("collapsed", collapsed)
             btn.style().unpolish(btn)

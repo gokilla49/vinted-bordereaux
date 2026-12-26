@@ -32,7 +32,7 @@ from vinted.ui.flow_layout import FlowLayout
 from vinted.ui.labels_view import LabelsView
 from vinted.ui.sales_page import SalesPage
 from vinted.ui.settings_dialog import SettingsDialog
-from vinted.ui.sidebar import Sidebar
+from vinted.ui.sidebar import EXPANDED_WIDTH, Sidebar
 from vinted.ui.sync import sync_all
 from vinted.ui.toast import Toast
 
@@ -344,14 +344,15 @@ class MainWindow(QMainWindow):
 
         self.account_box = QComboBox()
         self.account_box.setToolTip("Filtrer par boîte mail")
-        self.account_box.setMinimumWidth(150)
+        self.account_box.setMinimumWidth(180)
         row1.addWidget(self.account_box, 2)
 
         self.sort = QComboBox()
-        for label, key in (("Urgence (échéance)", "urgence"), ("Plus récent", "recent"),
+        for label, key in (("Plus urgent", "urgence"), ("Plus récent", "recent"),
                            ("Plus ancien", "ancien"), ("Article A → Z", "article"),
                            ("Transporteur", "transporteur"), ("Montant", "montant")):
             self.sort.addItem(label, key)
+        self.sort.setMinimumWidth(180)
         row1.addWidget(self.sort, 2)
         col.addLayout(row1)
 
@@ -483,13 +484,16 @@ class MainWindow(QMainWindow):
     # ---------- responsive ----------
     BREAK_NARROW = 1080   # barre latérale en icônes + actions secondaires dans le menu ⋯
     BREAK_TIGHT = 900     # masque le sous-titre de page et le libellé de sélection
+    TOPBAR_MIN = 1030     # largeur de contenu nécessaire à la barre supérieure complète
 
     def _sync_button_text(self):
-        return "Synchroniser" if self.width() < self.BREAK_NARROW else "Synchroniser les boîtes mail"
+        return "Synchroniser" if self._ui_narrow else "Synchroniser les mails"
 
     def _apply_responsive(self, width=None):
         width = self.width() if width is None else width
-        narrow = width < self.BREAK_NARROW
+        # barre latérale déployée = 226 px en moins : on ne la garde que si la barre
+        # supérieure (titre + actions) tient sans se chevaucher dans la largeur restante
+        narrow = width < self.BREAK_NARROW or (width - EXPANDED_WIDTH) < self.TOPBAR_MIN
         tight = width < self.BREAK_TIGHT
         if self._ui_narrow != narrow:
             self._ui_narrow = narrow
