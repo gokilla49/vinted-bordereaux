@@ -1,14 +1,28 @@
 """Fenêtre « Suivi du colis » : n° de suivi, transporteur, état et événements.
 
-Permet de corriger un n° erroné, de forcer le transporteur, d'interroger le service public
-et de marquer le colis envoyé — les trois gestes qui débloquent un bordereau.
+Permet de corriger un n° erroné, de forcer le transporteur, d'interroger le service public,
+d'ouvrir la page du transporteur et de marquer le colis envoyé — les gestes qui débloquent
+un bordereau. Parité avec l'ancienne modale web.
 """
-from PySide6.QtCore import Qt, QThread, Signal
+from datetime import datetime
+
+from PySide6.QtCore import Qt, QThread, QUrl, Signal
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QComboBox, QDialog, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit,
                                QPushButton, QVBoxLayout)
 
 from vinted import tracking
 from vinted.ui import actions, theme
+
+
+def _day(value):
+    """Date ISO → « jj/mm/aaaa » (comme l'ancienne interface), texte brut sinon."""
+    if not value:
+        return ""
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00")).strftime("%d/%m/%Y")
+    except ValueError:
+        return str(value)[:10]
 
 
 class _CheckWorker(QThread):
@@ -32,7 +46,7 @@ class TrackingDialog(QDialog):
         self.colors = theme.palette()
         self.changed = False
         self.setWindowTitle("Suivi du colis")
-        self.setMinimumWidth(520)
+        self.setMinimumWidth(540)
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(18, 16, 18, 16)
@@ -74,10 +88,18 @@ class TrackingDialog(QDialog):
         self.events.setPlainText(self._events_text(row))
         lay.addWidget(self.events)
 
+        self.msg = QLabel("")
+        self.msg.setObjectName("muted")
+        self.msg.setWordWrap(True)
+        lay.addWidget(self.msg)
+
         foot = QHBoxLayout()
         foot.setSpacing(8)
         self.check_btn = QPushButton("Vérifier maintenant")
         self.check_btn.clicked.connect(self.check)
+        self.link_btn = QPushButton("Page du transporteur")
+        self.link_btn.setToolTip("Ouvrir le suivi du colis sur le site du transporteur")
+        self.link_btn.clicked.connect(self.open_carrier_page)
         self.sent_btn = QPushButton("Marquer envoyé" if not row.get("manual_sent_at") else "Annuler l'envoi")
         self.sent_btn.clicked.connect(self.toggle_sent)
         save_btn = QPushButton("Enregistrer")
@@ -86,26 +108,45 @@ class TrackingDialog(QDialog):
         close_btn = QPushButton("Fermer")
         close_btn.clicked.connect(self.reject)
         foot.addWidget(self.check_btn)
-        foot.addWidget(self.sent_btn)
+        foot.addWidget(self.link_btn)
         foot.addStretch(1)
+        foot.addWidget(self.sent_btn)
         foot.addWidget(save_btn)
         foot.addWidget(close_btn)
         lay.addLayout(foot)
 
+        self.number.textChanged.connect(self._sync_link)
+        self.carrier.currentIndexChanged.connect(self._sync_link)
+        self._sync_link()
         self._worker = None
 
     # ---------- affichage ----------
     @staticmethod
     def _state_text(row):
+        bits = []
+        if row.get("tracking"):
+            carrier = row.get("carrier")
+            if carrier and carrier != "inconnu":
+                bits.append(str(row.get("carrier_label") or carrier))
+            else:
+                bits.append("transporteur non reconnu : choisis-le ci-dessous")
         track = row.get("tracking_state") or {}
-        if not track:
-            return "Aucun état connu : clique sur « Vérifier maintenant »."
-        bits = [track.get("label") or track.get("state") or "état inconnu"]
-        if track.get("date"):
-            bits.append(f"le {str(track['date'])[:16].replace('T', ' ')}")
-        if row.get("tracking_state_label"):
-            bits.append(f"({row['tracking_state_label']})")
-        return " · ".join(bits)
+        if track.get("checked_at"):
+            bits.append(f"vérifié le {_day(track['checked_at'])}")
+        lines = []
+        if bits:
+            lines.append(" · ".join(bits))
+        if track:
+            state = row.get("tracking_state_label") or track.get("label") or track.get("state") or ""
+            detail = f"<b>{state}</b>" if state else ""
+            label = track.get("label") or ""
+            if label and label != state and label != track.get("state"):
+                detail += (" — " if detail else "") + str(label)
+            if track.get("date"):
+                detail += f" ({_day(track['date'])})"
+            if detail:
+                lines.append(detail)
+        return "<br>".join(lines) if lines else "Aucun état connu : clique sur « Vérifier maintenant »."
 
     @staticmethod
     def _events_text(row):
@@ -116,19 +157,46 @@ class TrackingDialog(QDialog):
         return "\n".join(f"{str(e.get('date') or '')[:16].replace('T', ' ')}  {e.get('label') or ''}"
                          for e in events)
 
-    # ---------- actions ----------
     def _apply_result(self, result):
         track = result or {}
         fake = {"tracking_state": track, "tracking_state_label":
-                tracking.TRACKING_STATE_LABELS.get(track.get("state"), "")}
+                tracking.TRACKING_STATE_LABELS.get(track.get("state"), ""),
+                "tracking": track.get("carrier") or self.row.get("tracking"),
+                "carrier": track.get("carrier") or self.row.get("carrier"),
+                "carrier_label": tracking.CARRIERS.get(track.get("carrier") or "", {}).get("label")}
         self.state.setText(self._state_text(fake))
         self.events.setPlainText(self._events_text(fake))
+
+    # ---------- actions ----------
+    def _carrier_url(self):
+        number = tracking.norm_tracking(self.number.text())
+        if not number:
+            return ""
+        carrier = self.carrier.currentData() or tracking.carrier_detect(number)
+        return tracking.tracking_url(carrier, number) or ""
+
+    def _sync_link(self):
+        url = self._carrier_url()
+        self.link_btn.setEnabled(bool(url))
+        self.link_btn.setToolTip(url or "Aucune page de suivi publique pour ce transporteur "
+                                        "(Mondial Relay : pas de suivi public).")
+
+    def open_carrier_page(self):
+        url = self._carrier_url()
+        if url:
+            QDesktopServices.openUrl(QUrl(url))
+        else:
+            self.msg.setText("Aucune page de suivi publique pour ce transporteur.")
 
     def check(self):
         if self._worker and self._worker.isRunning():
             return
+        if not tracking.norm_tracking(self.number.text()):
+            self.msg.setText("Renseigne d'abord un n° de suivi.")
+            return
         self.check_btn.setEnabled(False)
         self.check_btn.setText("Vérification…")
+        self.msg.setText("Interrogation du transporteur…")
         # on enregistre d'abord un éventuel n° corrigé
         self.save()
         self._worker = _CheckWorker(self.row["id"])
@@ -141,7 +209,11 @@ class TrackingDialog(QDialog):
         if result:
             self._apply_result(result)
         if not ok:
-            self.state.setText(f"Suivi indisponible : {message or 'réponse inattendue'}")
+            self.msg.setText("Suivi indisponible : " + (message or "réponse inattendue"))
+        elif tracking.tracking_shipped(result):
+            self.msg.setText("Colis parti : le bordereau passe en « envoyés ».")
+        else:
+            self.msg.setText(message or (result or {}).get("label") or "Suivi récupéré.")
         self.changed = True
 
     def save(self):
@@ -150,8 +222,9 @@ class TrackingDialog(QDialog):
         ok, message = actions.set_tracking(self.row["id"], number=number, carrier=carrier)
         if ok:
             self.row["tracking"] = tracking.norm_tracking(number)
+            self.row["carrier"] = carrier
             self.changed = True
-        self.state.setToolTip(message)
+        self.msg.setText(message)
         return ok
 
     def toggle_sent(self):
@@ -166,4 +239,4 @@ class TrackingDialog(QDialog):
                 self.row["manual_sent_at"] = True
                 self.sent_btn.setText("Annuler l'envoi")
         self.changed = True
-        self.state.setToolTip(message)
+        self.msg.setText(message)

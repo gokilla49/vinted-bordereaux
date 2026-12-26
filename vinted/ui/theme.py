@@ -97,6 +97,7 @@ def stylesheet(c):
     return f"""
     QWidget {{ background: {c['bg']}; color: {c['text']}; }}
     QLabel#muted, QLabel.muted {{ color: {c['muted']}; }}
+    QLabel#thumb {{ background: {c['line_soft']}; border-radius: 8px; }}
     QFrame#card {{ background: {c['card']}; border: 1px solid {c['line']}; border-radius: 10px; }}
     QFrame#header {{ background: {c['card']}; border-bottom: 1px solid {c['line']}; }}
     QPushButton {{

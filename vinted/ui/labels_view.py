@@ -1,8 +1,13 @@
 """Liste des bordereaux en natif : catégories, groupes par article, recherche, tri et actions.
 
 Étape 2 (affichage) + étape 3 (actions) du plan natif : ouvrir le PDF, corriger le suivi,
-marquer envoyé, supprimer, sélectionner pour fusionner.
+marquer envoyé, supprimer, sélectionner pour fusionner. Parité avec l'ancienne page web :
+vignettes photo, chips d'urgence, preuves d'envoi, lien de suivi cliquable, fusion de groupe.
 """
+import email.utils
+from datetime import datetime
+from html import escape as _esc
+
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QCheckBox, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea,
@@ -12,6 +17,7 @@ from vinted import sales
 from vinted.parsing import norm_key
 from vinted.storage import PDFS
 from vinted.ui import actions, theme
+from vinted.ui.photos import Thumb
 from vinted.ui.tracking_dialog import TrackingDialog
 
 
@@ -29,9 +35,6 @@ def _sort_key(name):
 
 def _ts(value):
     """Horodatage approximatif depuis une date RFC ou ISO (0 si inconnue)."""
-    import email.utils
-    from datetime import datetime
-
     if not value:
         return 0
     try:
@@ -42,13 +45,25 @@ def _ts(value):
         return 0
 
 
+def _day(value):
+    """Date ISO → « jj/mm/aaaa » (comme l'ancienne interface), texte brut sinon."""
+    if not value:
+        return ""
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00")).strftime("%d/%m/%Y")
+    except ValueError:
+        return str(value)[:10]
+
+
 class LabelRow(QFrame):
     """Une ligne : sélection, informations utiles, actions."""
 
-    def __init__(self, row, view, parent=None, show_title=True):
+    def __init__(self, row, view, parent=None, show_title=True, show_account=False,
+                 show_thumb=False, now=None):
         super().__init__(parent)
         self.row = row
         self.view = view
+        self._now = now or datetime.now()
         self.setObjectName("card")
         lay = QHBoxLayout(self)
         lay.setContentsMargins(12, 8, 12, 8)
@@ -62,18 +77,23 @@ class LabelRow(QFrame):
         left = QVBoxLayout()
         left.setSpacing(2)
         if show_title:
+            title_line = QHBoxLayout()
+            title_line.setSpacing(8)
+            if show_thumb and row.get("photo"):
+                title_line.addWidget(Thumb(row["photo"], 32))
             title = QLabel(row.get("article") or "Article")
             title.setStyleSheet("font-weight: 600;")
-            left.addWidget(title)
-        left.addWidget(self._meta_label())
-        when = QLabel(self._when(row))
-        when.setObjectName("muted")
-        if when.text():
-            left.addWidget(when)
+            title.setWordWrap(True)
+            title_line.addWidget(title, 1)
+            left.addLayout(title_line)
+        left.addWidget(self._track_label())
+        detail = self._detail_text()
+        if detail:
+            left.addWidget(self._rich_label(detail))
         lay.addLayout(left, 1)
 
-        if row.get("account_label"):
-            box = QLabel(row["account_label"])
+        if show_account and row.get("account_label"):
+            box = QLabel(str(row["account_label"]))
             box.setObjectName("muted")
             lay.addWidget(box, 0, Qt.AlignmentFlag.AlignTop)
 
@@ -101,34 +121,102 @@ class LabelRow(QFrame):
         lay.addLayout(btns)
 
     # ---------- contenus ----------
-    def _meta_label(self):
-        bits = []
-        if self.row.get("tracking"):
-            carrier = self.row.get("carrier_label")
-            line = f"N° {self.row['tracking']}"
-            if carrier and carrier != "Transporteur inconnu":
-                line += f" · {carrier}"
-            bits.append(line)
-        else:
-            bits.append("pas de n° de suivi")
-        if self.row.get("transaction"):
-            bits.append(f"transaction {self.row['transaction']}")
-        if self.row.get("weight"):
-            bits.append(str(self.row["weight"]))
-        label = QLabel(" · ".join(bits))
-        label.setObjectName("muted")
-        return label
+    def _rich_label(self, html):
+        lab = QLabel()
+        lab.setTextFormat(Qt.TextFormat.RichText)
+        lab.setText(html)
+        lab.setWordWrap(True)
+        lab.setStyleSheet("color: %s;" % self.view.colors["muted"])
+        return lab
 
-    @staticmethod
-    def _when(row):
-        cat = row.get("category")
-        if cat == sales.LAB_FINISHED and row.get("since"):
-            return f"finalisée le {row['since'][:10]}"
-        if row.get("sent_at"):
-            return f"parti le {str(row['sent_at'])[:10]}"
-        if row.get("deadline_raw"):
-            return f"à envoyer avant le {row['deadline_raw']}"
+    def _track_label(self):
+        """Ligne « N° suivi … · transporteur · transaction · poids » (n° cliquable si URL)."""
+        c = self.view.colors
+        row = self.row
+        if not row.get("tracking"):
+            return self._rich_label(f'<span style="color:{c["muted"]}">pas de n° de suivi</span>')
+        num = _esc(str(row["tracking"]))
+        url = row.get("tracking_url")
+        if url:
+            num_html = (f'<a href="{_esc(str(url), quote=True)}" style="color:{c["accent"]}; '
+                        f'text-decoration:none;">{num}</a>')
+        else:
+            num_html = f'<b style="color:{c["text"]}">{num}</b>'
+        bits = [f"N° suivi {num_html}"]
+        carrier = row.get("carrier")
+        if carrier and carrier != "inconnu":
+            bits.append(_esc(str(row.get("carrier_label") or "")))
+        if row.get("transaction"):
+            bits.append("transaction " + _esc(str(row["transaction"])))
+        if row.get("weight"):
+            bits.append(_esc(str(row["weight"])))
+        lab = self._rich_label(f'<span style="color:{c["muted"]}">{" · ".join(bits)}</span>')
+        lab.setOpenExternalLinks(True)
+        lab.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
+        return lab
+
+    def _chip(self):
+        """Chip « expiré » / « bientôt » : mêmes règles que l'ancienne interface web."""
+        row = self.row
+        cat, src = row.get("category"), row.get("sent_source")
+        if (src and src != "delai") or cat in (sales.LAB_FINISHED, sales.LAB_CANCELLED):
+            return None
+        deadline = row.get("deadline")
+        if not deadline:
+            return None
+        try:
+            hours = (datetime.fromisoformat(deadline) - self._now).total_seconds() / 3600
+        except (TypeError, ValueError):
+            return None
+        if hours < 0:
+            return ("expiré", "bad", "bad_bg")
+        if hours < 48:
+            return ("bientôt", "warn", "warn_bg")
+        return None
+
+    def _sent_html(self):
+        """Ce qui a fait passer le bordereau plus loin : toi, le transporteur, l'échéance."""
+        row, c = self.row, self.view.colors
+        cat, src = row.get("category"), row.get("sent_source")
+
+        def tag(text, col, bg):
+            return (f'<span style="background-color:{c[bg]}; color:{c[col]}; '
+                    f'font-weight:600;">&nbsp;{text}&nbsp;</span>')
+
+        if cat == sales.LAB_FINISHED:
+            return f"finalisée le {_day(row.get('since'))}" if row.get("since") else ""
+        if src == "manuel":
+            return f'{tag("envoyé", "ok", "ok_bg")} marqué à la main le {_day(row.get("sent_at"))}'
+        if src == "suivi":
+            when = f" le {_day(row.get('sent_at'))}" if row.get("sent_at") else ""
+            return f'{tag("envoyé", "ok", "ok_bg")} {_esc(str(row.get("tracking_state_label") or "suivi"))}{when}'
+        if src == "delai":
+            return f'{tag("envoyé", "warn", "warn_bg")} échéance dépassée le {_day(row.get("sent_at"))}'
+        track = row.get("tracking_state") or {}
+        if track.get("state"):
+            date = f" ({_day(track.get('date'))})" if track.get("date") else ""
+            label = row.get("tracking_state_label") or track.get("state")
+            return f"suivi : {_esc(str(label))}{date}"
         return ""
+
+    def _detail_text(self):
+        row, c = self.row, self.view.colors
+        parts = []
+        if row.get("deadline_raw"):
+            when = f'<b style="color:{c["text"]}">{_esc(str(row["deadline_raw"]))}</b>'
+            if row.get("category") == sales.LAB_TO_SEND:
+                parts.append(f"à envoyer avant le {when}")
+            else:
+                parts.append(f"échéance d'envoi : {when}")
+        chip = self._chip()
+        if chip:
+            text, col, bg = chip
+            parts.append(f'<span style="background-color:{c[bg]}; color:{c[col]}; '
+                         f'font-weight:600;">&nbsp;{text}&nbsp;</span>')
+        sent = self._sent_html()
+        if sent:
+            parts.append(sent)
+        return " · ".join(parts)
 
     # ---------- actions ----------
     def _open(self):
@@ -172,6 +260,10 @@ class LabelsView(QScrollArea):
         self.selected = set()
         self.on_changed = None          # callback fourni par MainWindow
         self.on_selection = None        # callback (nombre sélectionné)
+        self.on_merge = None            # callback (liste d'ids) pour fusionner un groupe
+        self.imap_configured = False    # au moins une boîte mail utilisable
+        self._now = datetime.now()
+        self._multi_account = False
         self._host = QWidget()
         self._lay = QVBoxLayout(self._host)
         self._lay.setContentsMargins(0, 0, 0, 0)
@@ -198,6 +290,8 @@ class LabelsView(QScrollArea):
     # ---------- données ----------
     def set_rows(self, rows):
         self.rows = rows or []
+        self._now = datetime.now()
+        self._multi_account = len({r.get("account") for r in self.rows if r.get("account")}) > 1
         known = {r["id"] for r in self.rows}
         self.selected &= known
         if self.on_selection:
@@ -250,8 +344,16 @@ class LabelsView(QScrollArea):
             for group, items in self._group_by_article(rows):
                 self._lay.addWidget(self._group_block(group, items))
         if not any_row:
-            empty = QLabel("Aucun bordereau ne correspond." if (self.query or self.account)
-                           else "Aucun bordereau pour l'instant.")
+            if self.rows and (self.query or self.account):
+                text = ("Aucun bordereau dans cette boîte pour l'instant." if not self.query
+                        else "Aucun bordereau ne correspond.")
+            elif self.query:
+                text = "Aucun bordereau ne correspond."
+            else:
+                text = ("Aucun bordereau pour l'instant.\n"
+                        + ("Clique sur « Synchroniser les boîtes mail »." if self.imap_configured
+                           else "Clique sur « Réglages » pour ajouter une boîte mail."))
+            empty = QLabel(text)
             empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
             empty.setObjectName("muted")
             empty.setMinimumHeight(120)
@@ -290,14 +392,11 @@ class LabelsView(QScrollArea):
     @staticmethod
     def _group_by_article(rows):
         groups = {}
-        order = []
         for r in rows:
             g = r.get("group") or r.get("article") or ""
-            if g not in groups:
-                groups[g] = []
-                order.append(g)
-            groups[g].append(r)
-        return [(order[i], groups[order[i]]) for i in range(len(order))]
+            groups.setdefault(g, []).append(r)
+        return sorted(groups.items(),
+                      key=lambda kv: norm_key(kv[1][0].get("article") or kv[0]))
 
     def _group_block(self, group, items):
         box = QFrame()
@@ -310,16 +409,31 @@ class LabelsView(QScrollArea):
             head = QWidget()
             hl = QHBoxLayout(head)
             hl.setContentsMargins(12, 8, 12, 8)
+            hl.setSpacing(10)
+            photo = items[0].get("photo")
+            if photo:
+                hl.addWidget(Thumb(photo, 44))
             name = QLabel(items[0].get("article") or group)
             name.setStyleSheet("font-weight: 600;")
-            hl.addWidget(name)
+            name.setWordWrap(True)
+            hl.addWidget(name, 1)
             if len(items) > 1:
                 many = QLabel(f"{len(items)} bordereaux")
                 many.setObjectName("muted")
-                hl.addStretch(1)
                 hl.addWidget(many)
+                merge_btn = QPushButton("Fusionner le groupe")
+                merge_btn.setToolTip("Fusionner les bordereaux de cet article en un seul PDF")
+                merge_btn.setObjectName("primary")
+                merge_btn.clicked.connect(lambda _=False, ids=[r["id"] for r in items]:
+                                          self._merge_group(ids))
+                hl.addWidget(merge_btn)
             lay.addWidget(head)
 
         for row in items:
-            lay.addWidget(LabelRow(row, self, show_title=self.compact))
+            lay.addWidget(LabelRow(row, self, show_title=self.compact, show_account=self._multi_account,
+                                   show_thumb=self.compact, now=self._now))
         return box
+
+    def _merge_group(self, ids):
+        if self.on_merge:
+            self.on_merge(list(ids))

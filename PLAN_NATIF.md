@@ -24,12 +24,12 @@ Règle : une phase terminée = tests réels + `CONTEXT.md` à jour + commit + pu
 - [x] Bonus : `label_dt` réparé dans `vinted/sales.py` (import `parsedate_to_datetime` manquant)
 
 ## Phase 2 — Parité « Bordereaux »
-- [ ] Vignettes photo asynchrones + cache disque (fallback icône)
-- [ ] Chips urgence, texte de preuve d'envoi, état de suivi, transporteur non reconnu
-- [ ] « Fusionner le groupe », compteur de sélection, état vide contextuel
-- [ ] Barre d'outils : « Vérifier les suivis » (global), « Ajouter des .eml » (QFileDialog)
-- [ ] Dialog Suivi : bouton « Page du transporteur », messages de résultat
-- [ ] `QSettings` : tri, vue compacte, géométrie ; icône de fenêtre
+- [x] Vignettes photo asynchrones + cache disque `data/photos/` (`vinted/ui/photos.py`)
+- [x] Chips urgence, texte de preuve d'envoi, état de suivi, transporteur non reconnu
+- [x] « Fusionner le groupe », compteur de sélection, état vide contextuel
+- [x] Barre d'outils : « Vérifier les suivis » (global), « Ajouter des .eml » (QFileDialog)
+- [x] Dialog Suivi : bouton « Page du transporteur », messages de résultat
+- [x] `QSettings` : tri, vue compacte, géométrie ; icône de fenêtre
 
 ## Phase 3 — Parité « Ventes & bénéfices »
 - [ ] Lignes enrichies + coûts nullables

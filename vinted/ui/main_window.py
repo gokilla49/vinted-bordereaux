@@ -6,13 +6,14 @@ Aucun serveur HTTP : la fenêtre lit et écrit directement dans `data/vinted.db`
 import os
 import sys
 
-from PySide6.QtCore import QSize, Qt, QThread, QTimer, QUrl, Signal
-from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import (QApplication, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit,
-                               QMainWindow, QPushButton, QStackedWidget, QVBoxLayout, QWidget)
+from PySide6.QtCore import QSettings, QSize, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtGui import QDesktopServices, QIcon
+from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel,
+                               QLineEdit, QMainWindow, QPushButton, QStackedWidget, QVBoxLayout,
+                               QWidget)
 
-from vinted import accounts, sales, services
-from vinted.storage import db_load
+from vinted import accounts, sales, services, tracking
+from vinted.storage import STATIC, db_load, db_save
 from vinted.ui import theme
 from vinted.ui.actions import import_eml as actions_import
 from vinted.ui.actions import merge_pdfs as actions_merge
@@ -32,6 +33,22 @@ class _SyncWorker(QThread):
             self.done.emit(sync_all())
         except Exception as exc:  # ne jamais laisser le fil mourir en silence
             self.done.emit({"ok": False, "message": f"Synchronisation impossible : {exc}"})
+
+
+class _TrackingWorker(QThread):
+    """Vérification globale des suivis (réseau) hors du fil de l'interface."""
+
+    done = Signal(dict)
+
+    def run(self):
+        try:
+            db = db_load()
+            summary = tracking.tracking_refresh(db, limit=60, min_age_hours=0)
+            db_save(db)
+            self.done.emit(summary)
+        except Exception as exc:
+            self.done.emit({"checked": 0, "shipped": 0,
+                            "errors": [{"error": str(exc)[:160]}]})
 
 
 class CategoryStrip(QWidget):
@@ -84,6 +101,8 @@ class MainWindow(QMainWindow):
         self.setAcceptDrops(True)
         self.colors = theme.palette()
         self._sync_worker = None
+        self._tracking_worker = None
+        self.settings = QSettings()
 
         central = QWidget()
         self.setCentralWidget(central)
@@ -100,6 +119,7 @@ class MainWindow(QMainWindow):
         self.view = LabelsView()
         self.view.on_changed = self.refresh
         self.view.on_selection = self._update_merge
+        self.view.on_merge = self._merge_ids
 
         self.toolbar = self._toolbar()
         body_lay.addWidget(self.toolbar)
@@ -115,6 +135,7 @@ class MainWindow(QMainWindow):
         outer.addWidget(body, 1)
         self.status = self.statusBar()
         self.refresh()
+        self._load_settings()
 
     # ---------- construction ----------
     def _header(self):
@@ -139,11 +160,20 @@ class MainWindow(QMainWindow):
         lay.addWidget(self.tab_ventes)
         lay.addStretch(1)
 
+        self.import_btn = QPushButton("Ajouter des .eml")
+        self.import_btn.setToolTip("Importer des mails Vinted enregistrés (.eml) — ou glisse-les sur la fenêtre")
+        self.import_btn.clicked.connect(self._import_eml)
+        lay.addWidget(self.import_btn)
+        self.track_btn = QPushButton("Vérifier les suivis")
+        self.track_btn.setToolTip("Interroge Colissimo, Chronopost et Vinted Go pour chaque n° de suivi")
+        self.track_btn.clicked.connect(self.check_tracking)
+        lay.addWidget(self.track_btn)
         self.sync_btn = QPushButton("Synchroniser les boîtes mail")
         self.sync_btn.setObjectName("primary")
         self.sync_btn.clicked.connect(self.sync)
         lay.addWidget(self.sync_btn)
         self.settings_btn = QPushButton("Réglages")
+        self.settings_btn.setToolTip("Connexion à ta boîte mail, dossier, redémarrage")
         self.settings_btn.clicked.connect(self.open_settings)
         lay.addWidget(self.settings_btn)
         return header
@@ -170,6 +200,10 @@ class MainWindow(QMainWindow):
         self.account_box.setMinimumWidth(160)
         lay.addWidget(self.account_box, 1)
         lay.addStretch(1)
+
+        self.sel_label = QLabel("Aucun bordereau sélectionné")
+        self.sel_label.setObjectName("muted")
+        lay.addWidget(self.sel_label)
 
         self.merge_btn = QPushButton("Fusionner")
         self.merge_btn.setEnabled(False)
@@ -219,6 +253,7 @@ class MainWindow(QMainWindow):
         try:
             db = db_load()
             rows = services.label_rows(db)
+            comptes_liste = [accounts.public_account(a) for a in accounts.list_accounts(db)]
         except Exception as exc:
             self.status.showMessage("Lecture impossible : %s" % exc)
             return
@@ -226,6 +261,9 @@ class MainWindow(QMainWindow):
         for row in rows:
             counts[row["category"]] = counts.get(row["category"], 0) + 1
         self.strip.update_counts(counts)
+        # état vide contextuel : une boîte utilisable existe-t-elle déjà ?
+        self.view.imap_configured = any(a.get("active", True) and a.get("has_password")
+                                        for a in comptes_liste)
         self.view.set_rows(rows)
         self._fill_accounts(db)
         comptes = len(db.get("accounts") or {})
@@ -271,9 +309,17 @@ class MainWindow(QMainWindow):
     def _update_merge(self, count):
         self.merge_btn.setText(f"Fusionner ({count})" if count else "Fusionner")
         self.merge_btn.setEnabled(bool(count))
+        if count:
+            plur = "x" if count > 1 else ""
+            self.sel_label.setText(f"{count} bordereau{plur} sélectionné{'s' if count > 1 else ''}")
+        else:
+            self.sel_label.setText("Aucun bordereau sélectionné")
 
     def _merge_selected(self):
-        ids = self.view.selected_ids()
+        self._merge_ids(self.view.selected_ids())
+
+    def _merge_ids(self, ids):
+        ids = [i for i in (ids or []) if i]
         if not ids:
             return
         data, count = actions_merge(ids)
@@ -288,6 +334,65 @@ class MainWindow(QMainWindow):
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(out)))
         self.status.showMessage(f"{count} bordereau(x) fusionné(s).")
 
+    # ---------- vérification globale des suivis ----------
+    def check_tracking(self):
+        if self._tracking_worker and self._tracking_worker.isRunning():
+            return
+        self.track_btn.setEnabled(False)
+        self.track_btn.setText("Vérification…")
+        self.status.showMessage("Vérification des suivis (Colissimo, Chronopost, Vinted Go)…")
+        self._tracking_worker = _TrackingWorker()
+        self._tracking_worker.done.connect(self._on_tracked)
+        self._tracking_worker.start()
+
+    def _on_tracked(self, summary):
+        self.track_btn.setEnabled(True)
+        self.track_btn.setText("Vérifier les suivis")
+        parts = [f"{int(summary.get('checked') or 0)} suivi(s) vérifié(s)"]
+        if summary.get("shipped"):
+            parts.append(f"{summary['shipped']} colis détecté(s) comme envoyé(s)")
+        errors = summary.get("errors") or []
+        if errors:
+            parts.append(f"{len(errors)} indisponible(s)")
+        self.status.showMessage(", ".join(parts) + ".")
+        self.refresh()
+
+    # ---------- import .eml ----------
+    def _import_eml(self):
+        paths, _ = QFileDialog.getOpenFileNames(self, "Ajouter des mails Vinted (.eml)", "",
+                                                "Mails Vinted (*.eml)")
+        if paths:
+            self._import_paths(paths)
+
+    def _import_paths(self, paths):
+        ok, message = actions_import(paths)
+        self.status.showMessage(message if ok else "Import impossible.")
+        self.refresh()
+
+    # ---------- préférences (tri, vue compacte, géométrie) ----------
+    def _load_settings(self):
+        sort_key = self.settings.value("ui/sort", "urgence")
+        index = self.sort.findData(sort_key)
+        if index >= 0:
+            self.sort.setCurrentIndex(index)
+        self.compact_btn.setChecked(self.settings.value("ui/compact", False, type=bool))
+        geometry = self.settings.value("ui/geometry")
+        if geometry is not None:
+            self.restoreGeometry(geometry)
+        state = self.settings.value("ui/window_state")
+        if state is not None:
+            self.restoreState(state)
+
+    def _save_settings(self):
+        self.settings.setValue("ui/sort", self.sort.currentData() or "urgence")
+        self.settings.setValue("ui/compact", self.compact_btn.isChecked())
+        self.settings.setValue("ui/geometry", self.saveGeometry())
+        self.settings.setValue("ui/window_state", self.saveState())
+
+    def closeEvent(self, event):
+        self._save_settings()
+        super().closeEvent(event)
+
     # ---------- glisser-déposer de .eml ----------
     def dragEnterEvent(self, event):
         if event.mimeData().hasUrls():
@@ -299,9 +404,18 @@ class MainWindow(QMainWindow):
         if not paths:
             self.status.showMessage("Dépose des fichiers .eml uniquement.")
             return
-        ok, message = actions_import(paths)
-        self.status.showMessage(message if ok else "Import impossible.")
-        self.refresh()
+        self._import_paths(paths)
+
+
+def app_icon():
+    """Icône de l'application depuis static/ (ico de préférence, sinon png), ou None."""
+    for name in ("icon.ico", "icon.png"):
+        path = STATIC / name
+        if path.exists():
+            icon = QIcon(str(path))
+            if not icon.isNull():
+                return icon
+    return None
 
 
 def run(argv=None):
@@ -309,8 +423,13 @@ def run(argv=None):
     app = QApplication.instance() or QApplication(argv or sys.argv)
     app.setApplicationName(APP_TITLE)
     app.setOrganizationName("BordereauxVentes")
+    icon = app_icon()
+    if icon is not None:
+        app.setWindowIcon(icon)
     theme.apply(app)
     win = MainWindow()
+    if icon is not None:
+        win.setWindowIcon(icon)
     win.show()
 
     smoke = os.environ.get("VINTED_SMOKE_SECONDS")

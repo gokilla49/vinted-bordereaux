@@ -19,7 +19,7 @@
 | Transporteurs, suivi de colis | `vinted/tracking.py` | `CARRIERS`, laposte/Vinted Go, `tracking_refresh` |
 | Vérification automatique en fond | `vinted/autotracking.py` | cycle horaire, état exposé par `/api/health` |
 | Fenêtre Windows (web) | `vinted/desktop.py` | `pywebview` (WebView2) + `pystray` |
-| Fenêtre Windows **native** (en cours) | `vinted/ui/` | `theme.py`, `main_window.py`, `labels_view.py` (PySide6) ; lancée par `python app.py --ui native` |
+| Fenêtre Windows **native** (en cours) | `vinted/ui/` | `theme.py`, `main_window.py`, `labels_view.py`, `sales_page.py`, `settings_dialog.py`, `tracking_dialog.py`, `sync.py`, `actions.py`, `photos.py` (vignettes + cache) |
 | Front | `static/index.html`, `ventes.html`, `settings.js`, `style.css` | 6 catégories, recherche, tri, vue compacte, modale Suivi, réglages |
 | Empaquetage | `packaging/` | `BordereauxVentes.spec`, `installer.iss`, `build.ps1` |
 
@@ -87,4 +87,8 @@ powershell -NoProfile -File packaging\build.ps1
   Phase 0 faite : suivi auto réparé (imports `db_load`/`db_save`), preset iCloud, coûts
   des ventes nullables (`None` = non saisi). Phase 1 faite : `vinted/services.py` (source
   unique des lignes bordereaux/ventes, CSV, montants) consommé par `app.py` et le natif ;
-  `label_dt` réparé (`parsedate_to_datetime` manquant). L'ancienne UI web reste jusqu'à la phase 6.
+  `label_dt` réparé (`parsedate_to_datetime` manquant). Phase 2 faite : parité Bordereaux
+  (vignettes photo `vinted/ui/photos.py` + cache `data/photos/`, chips urgence, preuves
+  d'envoi, lien suivi cliquable, fusion de groupe, « Vérifier les suivis », « Ajouter des
+  .eml », page transporteur dans le dialog Suivi, `QSettings` tri/compact/géométrie, icône).
+  L'ancienne UI web reste jusqu'à la phase 6.
