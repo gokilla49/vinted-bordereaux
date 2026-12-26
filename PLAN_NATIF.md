@@ -4,8 +4,9 @@ Objectif : l'application native (`python app.py`) couvre 100 % des fonctions de 
 interface web, avec le comportement Windows attendu (zone de notification, instance unique,
 suivi automatique), puis supprimer Flask, pywebview et les fichiers `static/*.html|js|css`.
 
-**Statut : phases 0 à 7 terminées (application 100 % native, v3.2 « Vinted classique »).**
-Releases GitHub v3.1 et v3.2 publiées (hors plan, voir `CONTEXT.md`).
+**Statut : phases 0 à 7 terminées (application 100 % native, v3.3 « Vinted classique » +
+améliorations 2, 3, 11, 13, 14).** Releases GitHub v3.1 à v3.3 publiées (hors plan, voir
+`CONTEXT.md`).
 
 Décisions actées :
 - l'ancienne interface web (`--ui web`) reste disponible jusqu'à la phase 6, puis est supprimée ;

@@ -8,8 +8,8 @@ from datetime import datetime
 
 from PySide6.QtCore import Qt, QThread, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import (QComboBox, QDialog, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit,
-                               QPushButton, QVBoxLayout)
+from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QHBoxLayout, QLabel, QLineEdit,
+                               QPlainTextEdit, QPushButton, QVBoxLayout)
 
 from vinted import tracking
 from vinted.ui import actions, theme
@@ -46,7 +46,7 @@ class TrackingDialog(QDialog):
         self.colors = theme.palette()
         self.changed = False
         self.setWindowTitle("Suivi du colis")
-        self.setMinimumWidth(540)
+        self.setMinimumWidth(640)
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(18, 16, 18, 16)
@@ -66,6 +66,10 @@ class TrackingDialog(QDialog):
         self.number = QLineEdit(row.get("tracking") or "")
         self.number.setPlaceholderText("N° de suivi")
         line.addWidget(self.number, 2)
+        self.copy_btn = QPushButton("Copier")
+        self.copy_btn.setToolTip("Copier le n° de suivi")
+        self.copy_btn.clicked.connect(self.copy_number)
+        line.addWidget(self.copy_btn)
         self.carrier = QComboBox()
         self.carrier.addItem("(détection automatique)", "")
         for key, info in tracking.CARRIERS.items():
@@ -97,6 +101,10 @@ class TrackingDialog(QDialog):
         foot.setSpacing(8)
         self.check_btn = QPushButton("Vérifier maintenant")
         self.check_btn.clicked.connect(self.check)
+        self.quick_btn = QPushButton("Ouvrir + marquer envoyé")
+        self.quick_btn.setToolTip("Ouvre la page du transporteur et marque le colis envoyé en un clic "
+                                  "(transporteurs sans suivi public, ex. Mondial Relay)")
+        self.quick_btn.clicked.connect(self.open_and_mark_sent)
         self.link_btn = QPushButton("Page du transporteur")
         self.link_btn.setToolTip("Ouvrir le suivi du colis sur le site du transporteur")
         self.link_btn.clicked.connect(self.open_carrier_page)
@@ -108,6 +116,7 @@ class TrackingDialog(QDialog):
         close_btn = QPushButton("Fermer")
         close_btn.clicked.connect(self.reject)
         foot.addWidget(self.check_btn)
+        foot.addWidget(self.quick_btn)
         foot.addWidget(self.link_btn)
         foot.addStretch(1)
         foot.addWidget(self.sent_btn)
@@ -168,18 +177,39 @@ class TrackingDialog(QDialog):
         self.events.setPlainText(self._events_text(fake))
 
     # ---------- actions ----------
-    def _carrier_url(self):
+    def _effective(self):
+        """(transporteur effectif, n° normalisé) d'après les champs saisis."""
         number = tracking.norm_tracking(self.number.text())
         if not number:
-            return ""
+            return "", ""
         carrier = self.carrier.currentData() or tracking.carrier_detect(number)
-        return tracking.tracking_url(carrier, number) or ""
+        return carrier, number
+
+    def _carrier_url(self):
+        carrier, number = self._effective()
+        return tracking.tracking_url(carrier, number) if number else ""
 
     def _sync_link(self):
+        carrier, number = self._effective()
         url = self._carrier_url()
+        trackable = bool(number) and carrier in tracking.TRACKING_PROVIDERS
+        # transporteur sans suivi public (Mondial Relay, GLS, DPD…) : un seul bouton combiné
+        manual_only = bool(url) and not trackable
+        self.copy_btn.setEnabled(bool(number))
         self.link_btn.setEnabled(bool(url))
         self.link_btn.setToolTip(url or "Aucune page de suivi publique pour ce transporteur "
                                         "(Mondial Relay : pas de suivi public).")
+        self.quick_btn.setVisible(manual_only)
+        self.link_btn.setVisible(not manual_only)
+        self.check_btn.setVisible(not manual_only)
+
+    def copy_number(self):
+        _carrier, number = self._effective()
+        if not number:
+            self.msg.setText("Aucun n° de suivi à copier.")
+            return
+        QApplication.clipboard().setText(number)
+        self.msg.setText("N° de suivi copié.")
 
     def open_carrier_page(self):
         url = self._carrier_url()
@@ -187,6 +217,27 @@ class TrackingDialog(QDialog):
             QDesktopServices.openUrl(QUrl(url))
         else:
             self.msg.setText("Aucune page de suivi publique pour ce transporteur.")
+
+    def open_and_mark_sent(self):
+        """Transporteurs sans suivi public : ouvre la page et marque le colis envoyé en un clic."""
+        url = self._carrier_url()
+        if not url:
+            self.msg.setText("Aucune page de suivi publique pour ce transporteur.")
+            return
+        if not self.save():  # enregistre d'abord un éventuel n° / transporteur corrigé
+            return
+        QDesktopServices.openUrl(QUrl(url))
+        if self.row.get("manual_sent_at"):
+            self.msg.setText("Page du transporteur ouverte (colis déjà marqué envoyé).")
+            return
+        ok, message = actions.mark_sent(self.row["id"])
+        if ok:
+            self.row["manual_sent_at"] = True
+            self.sent_btn.setText("Annuler l'envoi")
+            self.changed = True
+            self.msg.setText("Page du transporteur ouverte et colis marqué envoyé.")
+        else:
+            self.msg.setText(message or "Marquage impossible.")
 
     def check(self):
         if self._worker and self._worker.isRunning():

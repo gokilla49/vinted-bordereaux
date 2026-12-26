@@ -10,25 +10,28 @@
 ## 2. Carte du code (où toucher pour…)
 | Besoin | Fichier | Contenu |
 |---|---|---|
-| Point d'entrée, version | `app.py` (~30 l.) | `APP_VERSION = "3.2"`, lance `vinted.ui.main_window.run()` |
+| Point d'entrée, version | `app.py` (~30 l.) | `APP_VERSION = "3.3"` (défini dans `vinted/__init__.py`), lance `vinted.ui.main_window.run()` |
 | Routes → non : plus de serveur web | — | l'application est 100 % native PySide6 depuis la v3.1 |
 | Lire un mail, un PDF, un prix, une échéance | `vinted/parsing.py` | fonctions pures, sans état |
 | Données d'affichage | `vinted/services.py` | `label_rows` (photo), `sale_rows` (statut, `ship_hours`, `label_id`), `sales_csv`, `parse_amount`, `STATUS_FR` |
 | Chemins, `.env`, base SQLite, réglages | `vinted/storage.py` | `BASE`/`DATA`/`STATIC`, `db_load`/`db_save`, API `get_*`/`put_*` |
 | Boîte mail, connexion IMAP, dossiers | `vinted/mailbox.py` | `imaplib`, lecture seule (+ réglages historiques `settings.json`) |
-| Comptes mail multiples | `vinted/accounts.py` | collection `accounts`, secrets `data/mail/<compte>/secret`, `public_account`, `upsert_account` |
+| Comptes mail multiples | `vinted/accounts.py` | collection `accounts`, secrets `data/mail/<compte>/secret`, `public_account`, `upsert_account`, `migrate_secrets()` |
+| Mots de passe (chiffrement) | `vinted/secrets.py` | DPAPI Windows (`CryptProtectData`), format `dpapi:<base64>`, ancien clair lisible, `VINTED_PLAIN_SECRETS=1` |
+| Synchro auto des boîtes mail | `vinted/autosync.py` | réglage `mail_sync` dans `settings.json`, état `data/auto_sync.json`, `auto_sync_due()` |
+| Vérification de mise à jour | `vinted/updates.py` | dernière release GitHub (dépôt privé → jeton `gh`/`GH_TOKEN`), `is_newer`, `check_for_update` |
 | Ventes, statuts, catégories | `vinted/sales.py` | `LAB_*`, `STATUS_*`, `label_categories`, `sale_statuses`, `label_dt` |
 | Transporteurs, suivi de colis | `vinted/tracking.py` | `CARRIERS`, laposte/Vinted Go, `tracking_refresh` |
 | Suivi automatique en fond + réglage | `vinted/autotracking.py` | cycle horaire, `auto_tracking_config_set`, état dans `data/auto_tracking.json` |
-| Fenêtre native | `vinted/ui/main_window.py` | fenêtre, onglets, tray, instance unique (`data/app.lock`), suivi auto annoncé, raccourcis clavier, journal, `run()` |
+| Fenêtre native | `vinted/ui/main_window.py` | fenêtre, onglets, tray, instance unique (`data/app.lock`), suivi auto annoncé, synchro auto des mails (`_maybe_auto_sync`), bannière « mise à jour disponible », raccourcis clavier, journal, `run()` |
 | Liste des bordereaux | `vinted/ui/labels_view.py` | **virtualisée** : `_LabelsModel` (modèle plat catégorie → groupe → ligne) + `LabelDelegate` (peinture QPainter + hit-test des clics : case, boutons, lien, fusion de groupe) ; recherche, tri, compact |
 | Page Ventes & bénéfices | `vinted/ui/sales_page.py` | KPI, période/granularité, tableau éditable, filtres, « À savoir », export CSV |
 | Graphiques natifs | `vinted/ui/charts.py` | `BarChart`, `LineChart`, `DonutChart` (QPainter) |
 | Vignettes photos | `vinted/ui/photos.py` | `PhotoCache` (réseau asynchrone + cache `data/photos/`), `Thumb`, `rounded_pixmap` ; le délégué de la liste et la page Ventes dessinent via le cache |
-| Dialogues | `vinted/ui/settings_dialog.py`, `tracking_dialog.py` | réglages (boîtes, suivi auto, redémarrage), suivi d'un colis |
+| Dialogues | `vinted/ui/settings_dialog.py`, `tracking_dialog.py` | réglages (boîtes, suivi auto, synchro auto des mails, redémarrage), suivi d'un colis (« Copier », « Ouvrir + marquer envoyé » pour les transporteurs sans suivi public) |
 | Synchro IMAP, actions | `vinted/ui/sync.py`, `actions.py` | `sync_all`, marquer envoyé, suivi, suppression, fusion PDF, import `.eml`, relance |
 | Thème | `vinted/ui/theme.py` | palette « Vinted classique » (teal `#007782`, fond `#f6f7f8`, encre `#15191a`), thème sombre anthracite + teal clair (`#3fb8c4`), feuille de style globale |
-| Empaquetage | `packaging/` | `BordereauxVentes.spec`, `installer.iss` (3.2), `build.ps1` |
+| Empaquetage | `packaging/` | `BordereauxVentes.spec`, `installer.iss` (3.3), `build.ps1` |
 | Ressources | `static/` | `icon.ico`, `icon.png` uniquement |
 
 ## 3. Fonctionnement (l'essentiel)
@@ -48,6 +51,15 @@
   - **Suivi automatique** : `auto_tracking_config_load/state_load/start` +
     `ensure_tracking_fresh` au démarrage dans un fil de fond ; l'UI regarde toutes les 30 s
     (`_poll_auto_tracking`) et annonce colis partis / états changés (barre d'état + tray).
+  - **Synchro automatique des boîtes mail** : réglage dans Réglages (désactivée par défaut) +
+    `settings.json` (`mail_sync.auto`, `mail_sync.interval_min` 15–1440) ; toutes les 30 s
+    `_background_tick` → `_maybe_auto_sync` lance `_SyncWorker` si dû ; au démarrage aussi
+    (singleShot 1,5 s). État dans `data/auto_sync.json` (mis à jour aussi par les synchros
+    manuelles) ; si du nouveau → statut + notification tray « Nouveautés Vinted », sinon silencieux.
+  - **Mise à jour** : bannière dans la fenêtre si `updates.check_for_update()` trouve une release
+    plus récente (thread, 2,5 s après le démarrage ; ignorée en `offscreen` ou
+    `VINTED_NO_UPDATE_CHECK=1`) ; « Voir la version » ouvre la release, « Plus tard » mémorise la
+    version ignorée dans `QSettings` (`updates/dismissed`). Dépôt privé → jeton `gh auth token`.
   - **Liste des bordereaux virtualisée** : `QListView` + modèle plat (éléments `category`,
     `group`, `row`, `empty`) + délégué qui peint et teste les clics ; `set_query`/`set_sort`/
     `set_rows` ne reconstruisent qu'une liste Python (ms), aucun widget par ligne.
@@ -61,7 +73,15 @@
   d'achat »), `0` = explicitement nul ; `listed_at` (AAAA-MM-JJ) éditable ; suppression
   confirmée. Export CSV 12 colonnes via `services.sales_csv`.
 - **Ventes** : statut = mail « La transaction est finalisée » ; sans confirmation après
-  `CONFIRM_DELAY_DAYS` (14 j) → annulée.
+  `CONFIRM_DELAY_DAYS` (14 j) → annulée. Rapprochement vente ↔ bordereau
+  (`sales.sale_label_links`) : même boîte + même titre, vente antérieure au bordereau ; quand
+  une finalisation existe, son **montant** départage les articles vendus plusieurs fois
+  (vente du même prix prioritaire), sinon la plus ancienne vente libre.
+- **Mots de passe** : `data/mail/<compte>/secret` chiffré DPAPI sur Windows (compte Windows
+  courant, machine) ; ancien clair lu tel quel et converti au démarrage (`accounts.migrate_secrets`).
+- **Suivi** : transporteurs sans suivi public (Mondial Relay, GLS, DPD, UPS, Relais Colis) →
+  dans le dialog Suivi, bouton « Ouvrir + marquer envoyé » (ouvre la page + `mark_sent`) et
+  « Copier » le n° ; Colissimo/Chronopost/Vinted Go/Colis Privé gardent « Vérifier maintenant ».
 - **Suivi** : `laposte.fr` (Colissimo, Chronopost), `carrier.vintedgo.com` ; Mondial Relay
   n'expose rien de public → « Page du transporteur » + « Marquer envoyé ».
 - **Base SQLite** `data/vinted.db` (table `records` : collection + clé + JSON, et `meta`).
@@ -81,7 +101,7 @@ $env:VINTED_SMOKE_SECONDS="8"; $env:VINTED_NO_TRAY="1"; .\.venv\Scripts\python.e
 powershell -NoProfile -File packaging\build.ps1
 ```
 - Programme : `dist\BordereauxVentes\BordereauxVentes.exe`
-- Installeur : `packaging\Output\BordereauxVentes-Setup-3.2.exe` (par utilisateur, sans admin)
+- Installeur : `packaging\Output\BordereauxVentes-Setup-3.3.exe` (par utilisateur, sans admin)
 - Dépendances : `pypdf`, `PySide6-Essentials`, `pyinstaller` (voir `requirements.txt`). `.venv/`
   local est ignoré par git ; Inno Setup 7 : `%LOCALAPPDATA%\Programs\Inno Setup 7\ISCC.exe`.
 - Tests jetables : hors dépôt (dossier temporaire), avec `VINTED_DATA` pointant vers un dossier
@@ -98,9 +118,19 @@ powershell -NoProfile -File packaging\build.ps1
   `git.exe` : `C:\Program Files\Git\cmd\git.exe` (pas toujours dans le PATH d'un shell neuf).
 - L'icône de notification et le thème suivent Windows (`VINTED_THEME=dark|light` pour forcer).
 - Le dossier de travail NAS peut être lent : les builds (`dist/`, `build/`) restent hors git.
+- **DPAPI** : un secret chiffré n'est lisible que par le même compte Windows sur la même machine ;
+  sur un `data/` partagé entre PC, ressaisir le mot de passe sur chaque PC ou définir
+  `VINTED_PLAIN_SECRETS=1` (stockage en clair volontaire, migration DPAPI désactivée).
+- **Mise à jour** : dépôt privé → sans jeton `gh`/`GH_TOKEN`, `latest_release()` renvoie None
+  silencieusement ; la vérification est sautée si `QT_QPA_PLATFORM=offscreen` ou
+  `VINTED_NO_UPDATE_CHECK=1` (tests).
 
 ## 6. État
-- **v3.2 : application 100 % native, plan complet (phases 0 à 7, voir `PLAN_NATIF.md`), palette Vinted classique** —
+- **v3.3 : application 100 % native, plan complet (phases 0 à 7), palette Vinted classique +
+  améliorations 2, 3, 11, 13, 14** — synchro auto des boîtes mail (Réglages, état
+  `auto_sync.json`), rapprochement vente ↔ bordereau par montant de finalisation, bannière de
+  mise à jour GitHub, Mondial Relay « Ouvrir + marquer envoyé » + copie du n° de suivi,
+  mots de passe chiffrés DPAPI (migration auto des anciens secrets en clair).
   l'ancienne interface web (Flask, HTML/JS, pywebview, pystray) et `vinted/desktop.py` ont été
   supprimés après parité complète.
 - Fait : réglages complets (boîtes multiples, suivi auto, redémarrage), page Ventes complète

@@ -1,3 +1,3 @@
-"""Paquet de l'application Bordereaux & Ventes."""
+"""Bordereaux & Ventes — noyau applicatif (interface native PySide6)."""
 
-__version__ = "3.0"
+APP_VERSION = "3.3"

@@ -16,7 +16,7 @@ Usage : python app.py
 import argparse
 import sys
 
-APP_VERSION = "3.2"
+from vinted import APP_VERSION
 
 
 def main(argv=None):

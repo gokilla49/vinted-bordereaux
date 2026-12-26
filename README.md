@@ -3,7 +3,7 @@
 Application Windows **native** (PySide6) qui lit tes mails Vinted (ou des `.eml` que tu déposes) :
 
 - **Bordereaux** : récupère le PDF joint, l'associe à l'article (avec sa photo), regroupe les bordereaux d'un même article et les fusionne en un PDF.
-- **Suivi de colis** : le transporteur est déduit du n° de suivi (Colissimo, Chronopost, Mondial Relay, Vinted Go…) et son service public est interrogé — sans compte ni clé — pour savoir si le colis est parti. Un bordereau peut aussi être marqué **« envoyé » à la main** (bouton), et son n° de suivi corrigé. Dès que le colis est parti, la commande passe dans « En transit » / « Livré ».
+- **Suivi de colis** : le transporteur est déduit du n° de suivi (Colissimo, Chronopost, Mondial Relay, Vinted Go…) et son service public est interrogé — sans compte ni clé — pour savoir si le colis est parti. Un bordereau peut aussi être marqué **« envoyé » à la main** (bouton), et son n° de suivi corrigé ; le bouton « Copier » copie le n° de suivi. Pour les transporteurs sans suivi public (Mondial Relay, GLS, DPD…), **« Ouvrir + marquer envoyé »** ouvre la page du transporteur et marque le colis envoyé en un clic. Dès que le colis est parti, la commande passe dans « En transit » / « Livré ».
   **La vérification tourne toute seule** : au démarrage de l'appli puis à l'intervalle choisi (60 min par défaut), sans navigateur ouvert ; la liste se met à jour et annonce les colis détectés comme partis (barre d'état et notification). Réglable dans **Réglages → Suivi automatique des colis** (ou `data/settings.json` : `"tracking": {"auto": true, "interval_min": 60}`). Le bouton « Vérifier les suivis » force un passage.
 - **Ventes & bénéfices** : lit les mails « Ton article s'est vendu ! » (prix, date, photo). Tu saisis tes coûts (achat, livraison, autres) et l'appli calcule bénéfices, marge, graphiques et statistiques (rythme, meilleur jour, délais…). Seules les ventes **confirmées** (« La transaction est finalisée ») entrent dans le chiffre d'affaires. Export CSV (compatible Excel FR).
 - **Boîte mail** : la connexion se configure directement dans l'appli (bouton « Réglages »), avec un test de connexion et la liste de tes dossiers. Aucun redémarrage nécessaire : les réglages s'appliquent immédiatement.
@@ -12,7 +12,7 @@ Elle ne se connecte jamais à Vinted : uniquement à ta boîte mail, en lecture 
 
 ## Installer l'application (Windows 10 22H2 / 11)
 
-1. Double-clique sur **`BordereauxVentes-Setup-3.2.exe`**.
+1. Double-clique sur **`BordereauxVentes-Setup-3.3.exe`**.
 2. Suis l'assistant (aucun droit administrateur demandé, installation pour ton compte).
    Tu peux cocher « raccourci sur le Bureau » et « démarrer avec Windows ».
 3. Lance **Bordereaux & Ventes** depuis le raccourci : la fenêtre s'ouvre, comme n'importe
@@ -46,7 +46,15 @@ seul et démarre l'application. Il fonctionne aussi quand le dossier est sur un 
 
 Variables d'environnement utiles : `VINTED_DATA=<dossier>` (emplacement des données),
 `VINTED_THEME=dark|light` (force le thème), `VINTED_SMOKE_SECONDS=8` (ferme la fenêtre au bout
-de N secondes, pour les tests), `VINTED_NO_TRAY=1` (désactive l'icône de notification).
+de N secondes, pour les tests), `VINTED_NO_TRAY=1` (désactive l'icône de notification),
+`VINTED_NO_UPDATE_CHECK=1` (désactive la recherche de mise à jour), `VINTED_PLAIN_SECRETS=1`
+(mots de passe des boîtes en clair, pour un dossier `data/` partagé entre plusieurs PC).
+
+**Mises à jour** : au démarrage, l'application compare sa version à la dernière release GitHub
+du dépôt et affiche un bandeau « Mise à jour disponible » avec un lien vers la release
+(« Voir la version », ou « Plus tard » pour ne plus être relancé pour cette version). Le dépôt
+étant privé, la lecture passe par le jeton de GitHub CLI (`gh auth token`) ou les variables
+`GH_TOKEN` / `GITHUB_TOKEN` ; sans jeton ou sans réseau, la vérification est simplement ignorée.
 
 ## Reconstruire l'exécutable et l'installeur
 
@@ -55,7 +63,7 @@ powershell -NoProfile -File packaging\build.ps1
 ```
 
 - `dist\BordereauxVentes\BordereauxVentes.exe` : le programme (mode « dossier », démarrage rapide).
-- `packaging\Output\BordereauxVentes-Setup-3.2.exe` : l'installeur à distribuer.
+- `packaging\Output\BordereauxVentes-Setup-3.3.exe` : l'installeur à distribuer.
 
 Prérequis sur la machine de compilation : `pip install -r requirements.txt` (inclut PyInstaller)
 et Inno Setup 7. Le script utilise automatiquement `.venv\Scripts\python.exe` s'il existe.
@@ -74,10 +82,15 @@ et Inno Setup 7. Le script utilise automatiquement `.venv\Scripts\python.exe` s'
 6. Clique sur **Synchroniser les boîtes mail** : toutes les boîtes actives sont lues, les
    bordereaux arrivent ensemble. Une boîte en erreur (mot de passe expiré) n'empêche pas les autres.
    Sur la page Ventes, le sélecteur « Historique » permet de choisir combien de jours relire.
+7. **Synchronisation automatique** (facultative) : dans **Réglages → Synchronisation automatique
+   des boîtes mail**, coche l'option et choisis l'intervalle (15 min à 24 h, 60 min par défaut).
+   Au démarrage puis à cet intervalle, toutes les boîtes actives sont lues en arrière-plan (IMAP,
+   lecture seule) et les nouveaux bordereaux / ventes / finalisations sont annoncés (barre d'état
+   + notification). Réglage dans `data/settings.json` : `"mail_sync": {"auto": true, "interval_min": 60}`.
 
 Chaque mot de passe est stocké séparément dans `data/mail/<compte>/secret` (jamais dans la base
-de données, jamais affiché). Les réglages historiques de `data/settings.json` deviennent
-automatiquement la première boîte.
+de données, jamais affiché), **chiffré avec DPAPI** sur Windows (voir « Données »). Les réglages
+historiques de `data/settings.json` deviennent automatiquement la première boîte.
 
 Pour Gmail, il faut activer l'IMAP et utiliser un **mot de passe d'application** (validation en deux étapes).
 Microsoft (Outlook/Hotmail) bloque souvent les mots de passe simples : la connexion peut échouer.
@@ -94,9 +107,10 @@ Sans IMAP, tu peux glisser des fichiers `.eml` dans la fenêtre ou utiliser **Aj
 
 Tout est dans le dossier `data/` : une base **SQLite** (`vinted.db`), les PDF des bordereaux
 (`pdfs/`), les photos d'articles mises en cache (`photos/`), les réglages (`settings.json`), les
-mots de passe des boîtes (`mail/`), le journal (`app.log`) et le verrou d'instance unique
-(`app.lock`). Rien ne sort de ta machine. Les coûts que tu saisis ne sont jamais écrasés par une
-nouvelle synchronisation.
+mots de passe des boîtes (`mail/`), l'état de la synchro automatique (`auto_sync.json`), le
+journal (`app.log`) et le verrou d'instance unique (`app.lock`). Rien ne sort de ta machine (hors
+la requête de vérification de version vers GitHub et les pages publiques de suivi).
+Les coûts que tu saisis ne sont jamais écrasés par une nouvelle synchronisation.
 
 La base s'écrit **enregistrement par enregistrement** : modifier un bordereau n'écrit plus tout
 le fichier, et une coupure ne peut pas corrompre l'ensemble des données.
@@ -116,10 +130,13 @@ setx VINTED_DATA "\\TRUENAS\projet-documents\vinted-bordereaux\data"
 Mises à jour et désinstallation ne touchent jamais à `data/` : seuls les fichiers du programme
 sont remplacés ou supprimés.
 
-Les mots de passe des boîtes (et l'ancien réglage éventuel de `settings.json`) sont enregistrés
-**en clair** dans `data/mail/<compte>/secret`. Si le dossier est posé sur un partage réseau,
-**ces fichiers deviennent lisibles par qui a accès au partage**. Réserve l'accès aux personnes
-de confiance, ou déplace la configuration hors du partage.
+Les mots de passe des boîtes ne sont plus stockés en clair : sur Windows ils sont **chiffrés
+avec DPAPI** dans `data/mail/<compte>/secret`. Seul le compte Windows qui les a enregistrés,
+sur cette machine, peut les relire ; un ancien fichier en clair est converti automatiquement au
+démarrage. Conséquence pour un dossier `data/` partagé entre plusieurs PC : le mot de passe
+chiffré sur un PC n'est pas lisible sur un autre — ressaisis-le sur chaque PC, ou définis
+`VINTED_PLAIN_SECRETS=1` sur tous les PC pour revenir volontairement à un stockage en clair
+(lisible par quiconque a accès au partage). Réserve l'accès au partage aux personnes de confiance.
 
 ## Travailler depuis deux PC (partage réseau)
 
@@ -135,13 +152,17 @@ Le projet peut vivre sur un partage SMB et être ouvert depuis plusieurs ordinat
 - **Une seule instance à la fois** sur un même dossier de données : le verrou `data/app.lock`
   l'impose (relancer l'appli réaffiche la fenêtre déjà ouverte).
 - Les données sont communes : bordereaux, ventes, coûts saisis et réglages de la boîte mail.
+  Les mots de passe des boîtes étant chiffrés par PC (DPAPI), chaque PC doit ressaisir le sien
+  (ou utiliser `VINTED_PLAIN_SECRETS=1` sur tous les PC pour un stockage en clair partagé).
 - Évite de poser ce dossier dans un dossier synchronisé (OneDrive, Dropbox…), qui créerait des conflits.
 
 ## Limites connues
 
 - Seuls les mails « Bordereau d'envoi Vinted », « Ton article s'est vendu ! » et « La transaction est finalisée » sont reconnus.
 - Une vente annulée ou remboursée n'est pas détectée : retire-la avec la croix dans le tableau.
-- Vente et bordereau sont associés par le titre de l'article, dans l'ordre chronologique.
+- Vente et bordereau sont associés par le titre de l'article, dans l'ordre chronologique ; quand
+  un mail « La transaction est finalisée » existe, son montant départage les articles vendus
+  plusieurs fois (le bordereau est relié en priorité à la vente du même prix).
 - Suivi automatique : Colissimo et Chronopost passent par le flux public de laposte.fr, Vinted Go par
   celui de vintedgo.com. **Mondial Relay n'expose aucun suivi public sans compte** : pour ses colis,
   utilise le bouton « Suivi » → « Page du transporteur » puis « Marquer envoyé ».

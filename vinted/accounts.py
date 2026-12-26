@@ -2,7 +2,8 @@
 
 Chaque boîte a son identifiant stable, son serveur IMAP, son dossier de travail et son
 propre curseur de lecture. Les mots de passe ne sont **pas** dans la base : chaque compte a
-son fichier `data/mail/<id>.secret` (droits du compte utilisateur Windows uniquement).
+son fichier `data/mail/<compte>/secret`, chiffré avec DPAPI (compte Windows courant) sur
+Windows ; les anciens secrets en clair sont convertis automatiquement au démarrage.
 
 Migration : au premier démarrage, l'ancien réglage unique de `data/settings.json` devient le
 compte `default`, et les bordereaux/ventes existants lui sont rattachés. Rien à ressaisir.
@@ -10,6 +11,7 @@ compte `default`, et les bordereaux/ventes existants lui sont rattachés. Rien �
 import hashlib
 import re
 
+from vinted import secrets
 from vinted.storage import ENV_DEFAULTS, SETTINGS_FILE, data_dir
 
 DEFAULT_ID = "default"
@@ -41,19 +43,20 @@ def _secret_file(account):
 
 
 def secret_get(account):
-    """Mot de passe du compte (chaîne vide s'il n'y en a pas)."""
+    """Mot de passe du compte en clair (chaîne vide s'il n'y en a pas ou s'il est illisible)."""
     try:
-        return _secret_file(account).read_text(encoding="utf-8").strip()
+        raw = _secret_file(account).read_text(encoding="utf-8").strip()
     except OSError:
         return ""
+    return secrets.unprotect(raw)
 
 
 def secret_set(account, password):
     """Enregistre le mot de passe dans un fichier dédié, sous data/mail/.
 
-    Pas de modification d'ACL ici : sur un partage réseau (SMB) `icacls` casse les droits et
-    le fichier devient illisible. La confidentialité repose sur le dossier `data/`, qui ne
-    contient déjà que des données privées et n'est jamais publié ni inclus dans l'installeur.
+    Le contenu est chiffré avec DPAPI (compte Windows courant) quand c'est possible ; sinon
+    (autre système, échec DPAPI) il reste en clair comme avant. Pas de modification d'ACL :
+    sur un partage réseau (SMB) `icacls` casse les droits et le fichier devient illisible.
     """
     path = _secret_file(account)
     if not password:
@@ -62,7 +65,34 @@ def secret_set(account, password):
         except OSError:
             pass
         return
-    path.write_text(str(password), encoding="utf-8")
+    path.write_text(secrets.protect(password), encoding="utf-8")
+
+
+def migrate_secrets():
+    """Chiffre les mots de passe encore en clair dans `data/mail/<compte>/secret`.
+
+    Appelé au démarrage : sans effet sur les secrets déjà chiffrés ou si DPAPI est indisponible.
+    Renvoie le nombre de fichiers convertis.
+    """
+    if not secrets.encryption_enabled():
+        return 0
+    converted = 0
+    for path in _mail_dir().glob("*/secret"):
+        try:
+            raw = path.read_text(encoding="utf-8").strip()
+        except OSError:
+            continue
+        if not raw or secrets.is_encrypted(raw):
+            continue
+        protected = secrets.protect(raw)
+        if protected == raw:
+            continue  # DPAPI indisponible : on laisse en clair
+        try:
+            path.write_text(protected, encoding="utf-8")
+            converted += 1
+        except OSError:
+            pass
+    return converted
 
 
 # ---------- stockage ----------

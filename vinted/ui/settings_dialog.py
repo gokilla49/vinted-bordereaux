@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QFor
                                QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
                                QMessageBox, QPushButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget)
 
-from vinted import accounts, autotracking
+from vinted import accounts, autosync, autotracking
 from vinted.mailbox import imap_connect, imap_folders, imap_hint
 from vinted.storage import DATA, db_load, db_save
 from vinted.ui import theme
@@ -210,6 +210,30 @@ class SettingsDialog(QDialog):
         track_hint.setWordWrap(True)
         form_lay.addWidget(track_hint)
 
+        # ----- synchronisation automatique des boîtes mail -----
+        sync_title = QLabel("Synchronisation automatique des boîtes mail")
+        sync_title.setStyleSheet("font-weight: 600; font-size: 14px;")
+        form_lay.addWidget(sync_title)
+        sync_row = QHBoxLayout()
+        sync_row.setSpacing(8)
+        self.sync_auto = QCheckBox("Synchroniser les boîtes mail automatiquement")
+        sync_row.addWidget(self.sync_auto)
+        sync_row.addSpacing(12)
+        sync_row.addWidget(QLabel("toutes les"))
+        self.sync_interval = QSpinBox()
+        self.sync_interval.setRange(autosync.MIN_INTERVAL, autosync.MAX_INTERVAL)
+        self.sync_interval.setValue(autosync.DEFAULT_INTERVAL)
+        self.sync_interval.setSuffix(" min")
+        self.sync_interval.setSingleStep(15)
+        sync_row.addWidget(self.sync_interval)
+        sync_row.addStretch(1)
+        form_lay.addLayout(sync_row)
+        sync_hint = QLabel("Au démarrage puis à cet intervalle, lit toutes les boîtes actives (IMAP, "
+                           "lecture seule) en arrière-plan et annonce les nouveaux bordereaux et ventes.")
+        sync_hint.setObjectName("muted")
+        sync_hint.setWordWrap(True)
+        form_lay.addWidget(sync_hint)
+
         # ----- maintenance -----
         sep2 = QFrame()
         sep2.setFrameShape(QFrame.Shape.HLine)
@@ -236,6 +260,8 @@ class SettingsDialog(QDialog):
         self._load_tracking()
         self.track_auto.toggled.connect(self._on_track_changed)
         self.track_interval.valueChanged.connect(self._on_track_changed)
+        self.sync_auto.toggled.connect(self._on_sync_changed)
+        self.sync_interval.valueChanged.connect(self._on_sync_changed)
 
     # ---------- liste ----------
     def reload(self):
@@ -312,6 +338,10 @@ class SettingsDialog(QDialog):
         self.track_auto.setChecked(bool(autotracking.AUTO_TRACKING["enabled"]))
         self.track_interval.setValue(int(autotracking.AUTO_TRACKING["interval_min"]))
         self.track_interval.setEnabled(self.track_auto.isChecked())
+        autosync.auto_sync_config_load()
+        self.sync_auto.setChecked(bool(autosync.AUTO_SYNC["enabled"]))
+        self.sync_interval.setValue(int(autosync.AUTO_SYNC["interval_min"]))
+        self.sync_interval.setEnabled(self.sync_auto.isChecked())
         self._loading_track = False
 
     def _on_track_changed(self, *_args):
@@ -326,6 +356,21 @@ class SettingsDialog(QDialog):
             self.message.setText(f"Suivi automatique enregistré : toutes les {self.track_interval.value()} min.")
         else:
             self.message.setText("Suivi automatique désactivé.")
+
+    def _on_sync_changed(self, *_args):
+        if self._loading_track:
+            return
+        self.sync_interval.setEnabled(self.sync_auto.isChecked())
+        enabled = self.sync_auto.isChecked()
+        ok = autosync.auto_sync_config_set(enabled, self.sync_interval.value())
+        if not ok:
+            self.message.setText("Réglage de la synchro automatique impossible : écriture de "
+                                 "data/settings.json refusée.")
+        elif enabled:
+            self.message.setText(f"Synchronisation automatique enregistrée : toutes les "
+                                 f"{self.sync_interval.value()} min.")
+        else:
+            self.message.setText("Synchronisation automatique désactivée.")
 
     # ---------- valeurs ----------
     def _values(self):

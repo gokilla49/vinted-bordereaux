@@ -21,7 +21,8 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QFrame, QHB
                                QLineEdit, QMainWindow, QMenu, QPushButton, QStackedWidget,
                                QSystemTrayIcon, QVBoxLayout, QWidget)
 
-from vinted import accounts, autotracking, sales, services, tracking
+from vinted import (APP_VERSION, accounts, autosync, autotracking, sales, services, tracking,
+                    updates)
 from vinted.storage import STATIC, db_load, db_save
 from vinted.ui import theme
 from vinted.ui.actions import import_eml as actions_import
@@ -62,6 +63,20 @@ class _TrackingWorker(QThread):
         except Exception as exc:
             self.done.emit({"checked": 0, "shipped": 0,
                             "errors": [{"error": str(exc)[:160]}]})
+
+
+class _UpdateWorker(QThread):
+    """Recherche de mise à jour (réseau) hors du fil de l'interface. N'échoue jamais."""
+
+    found = Signal(dict)
+
+    def run(self):
+        try:
+            rel = updates.check_for_update()
+            if rel:
+                self.found.emit(rel)
+        except Exception:
+            pass
 
 
 class CategoryStrip(QWidget):
@@ -114,12 +129,18 @@ class MainWindow(QMainWindow):
         self.setAcceptDrops(True)
         self.colors = theme.palette()
         self._sync_worker = None
+        self._sync_mode = "manual"    # « manual » (bouton / F5) ou « auto » (synchro planifiée)
         self._tracking_worker = None
+        self._update_worker = None
+        self._update_version = ""
+        self._update_url = ""
         self.settings = QSettings()
         self._tray = None             # QSystemTrayIcon fourni par run() (None en test)
         self._tray_notified = False
         self._force_quit = False
         self._seen_auto_key = self._auto_key()
+        autosync.auto_sync_config_load()
+        autosync.auto_sync_state_load()
 
         central = QWidget()
         self.setCentralWidget(central)
@@ -132,6 +153,9 @@ class MainWindow(QMainWindow):
         body_lay = QVBoxLayout(body)
         body_lay.setContentsMargins(18, 14, 18, 16)
         body_lay.setSpacing(12)
+
+        self.update_banner = self._update_banner()  # masquée tant qu'aucune mise à jour n'est trouvée
+        body_lay.addWidget(self.update_banner)
 
         self.view = LabelsView()
         self.view.on_changed = self.refresh
@@ -155,12 +179,14 @@ class MainWindow(QMainWindow):
         self.refresh()
         self._load_settings()
 
-        # le suivi automatique tourne dans un fil de fond : on regarde s'il a bougé toutes les 30 s
+        # arrière-plan : suivi auto (résultat + synchro auto des mails dues) vérifié toutes les 30 s
         self.tracking_timer = QTimer(self)
         self.tracking_timer.setInterval(30_000)
-        self.tracking_timer.timeout.connect(self._poll_auto_tracking)
+        self.tracking_timer.timeout.connect(self._background_tick)
         self.tracking_timer.start()
         self._add_shortcuts()
+        QTimer.singleShot(1500, self._maybe_auto_sync)  # synchro auto au démarrage si activée
+        QTimer.singleShot(2500, self._check_updates)    # recherche de mise à jour discrète
 
     # ---------- construction ----------
     def _header(self):
@@ -255,6 +281,61 @@ class MainWindow(QMainWindow):
             lambda _i: self.view.set_account(self.account_box.currentData() or ""))
         return bar
 
+    def _update_banner(self):
+        box = QFrame()
+        box.setObjectName("banner")
+        c = self.colors
+        box.setStyleSheet("QFrame#banner { background: %s; border: 1px solid %s; border-radius: 10px; }"
+                          % (c["ok_bg"], c["ok"]))
+        lay = QHBoxLayout(box)
+        lay.setContentsMargins(12, 8, 12, 8)
+        lay.setSpacing(10)
+        self.update_label = QLabel("")
+        self.update_label.setWordWrap(True)
+        self.update_label.setStyleSheet("background: transparent; color: %s; font-weight: 600;" % c["ok"])
+        lay.addWidget(self.update_label, 1)
+        self.update_link_btn = QPushButton("Voir la version")
+        self.update_link_btn.clicked.connect(self._open_update_page)
+        lay.addWidget(self.update_link_btn)
+        self.update_dismiss_btn = QPushButton("Plus tard")
+        self.update_dismiss_btn.clicked.connect(self._dismiss_update)
+        lay.addWidget(self.update_dismiss_btn)
+        box.setVisible(False)
+        return box
+
+    # ---------- recherche de mise à jour ----------
+    def _check_updates(self):
+        if os.environ.get("VINTED_NO_UPDATE_CHECK") == "1":
+            return
+        if os.environ.get("QT_QPA_PLATFORM") == "offscreen":
+            return  # tests d'interface : pas de réseau
+        if self._update_worker is not None and self._update_worker.isRunning():
+            return
+        self._update_worker = _UpdateWorker(self)
+        self._update_worker.found.connect(self._on_update_found)
+        self._update_worker.start()
+
+    def _on_update_found(self, rel):
+        version = str(rel.get("version") or "").strip()
+        if not version:
+            return
+        if version == str(self.settings.value("updates/dismissed", "") or ""):
+            return  # déjà ignorée par l'utilisateur pour cette version
+        self._update_version = version
+        self._update_url = rel.get("url") or updates.RELEASE_PAGE
+        self.update_label.setText(
+            f"Mise à jour disponible : version {version} (vous utilisez la {APP_VERSION}).")
+        self.update_banner.setVisible(True)
+
+    def _open_update_page(self):
+        if self._update_url:
+            QDesktopServices.openUrl(QUrl(self._update_url))
+
+    def _dismiss_update(self):
+        if self._update_version:
+            self.settings.setValue("updates/dismissed", self._update_version)
+        self.update_banner.setVisible(False)
+
     def _show_page(self, index):
         self.stack.setCurrentIndex(index)
         self.tab_bordereaux.setChecked(index == 0)
@@ -322,29 +403,78 @@ class MainWindow(QMainWindow):
         dialog = SettingsDialog(self)
         dialog.exec()
         self.refresh()
+        autosync.auto_sync_config_load()
+        self._maybe_auto_sync()  # la synchro auto vient peut-être d'être activée
+
+    # ---------- synchronisation des boîtes mail (manuelle et automatique) ----------
+    def _sync_busy(self):
+        return bool(self._sync_worker is not None and self._sync_worker.isRunning())
 
     def sync(self):
-        if self._sync_worker and self._sync_worker.isRunning():
+        if self._sync_busy():
             return
-        self.sync_btn.setEnabled(False)
-        self.sync_btn.setText("Synchronisation…")
-        self.status.showMessage("Lecture des boîtes mail…")
         # l'historique choisi sur la page Ventes ne vaut que pour cette page (comme l'ancienne UI)
         days = self.sync_days.currentData() if self.stack.currentIndex() == 1 else None
+        self._start_sync(days, "manual")
+
+    def _start_sync(self, days, mode):
+        self._sync_mode = mode
+        if mode == "manual":
+            self.sync_btn.setEnabled(False)
+            self.sync_btn.setText("Synchronisation…")
+            self.status.showMessage("Lecture des boîtes mail…")
+        else:
+            self.status.showMessage("Synchronisation automatique des boîtes mail…")
         self._sync_worker = _SyncWorker(days)
         self._sync_worker.done.connect(self._on_synced)
         self._sync_worker.start()
+
+    def _maybe_auto_sync(self):
+        """Lance une synchronisation en arrière-plan si le délai configuré est écoulé."""
+        if self._sync_busy() or not autosync.auto_sync_due():
+            return False
+        self._start_sync(None, "auto")
+        return True
+
+    def _background_tick(self):
+        self._poll_auto_tracking()
+        self._maybe_auto_sync()
 
     def _reload_sales_if_visible(self):
         if self.stack.currentIndex() == 1:
             self.sales_page.reload()
 
     def _on_synced(self, result):
+        mode = self._sync_mode
         self.sync_btn.setEnabled(True)
         self.sync_btn.setText("Synchroniser les boîtes mail")
-        self.refresh()  # remet la barre d'état à jour : le résumé de synchro s'affiche après
+        message = result.get("message") or "Synchronisation terminée."
+
+        # état du dernier passage (auto ou manuel), utilisé par la synchro automatique
+        now = datetime.now().isoformat(timespec="minutes")
+        autosync.AUTO_SYNC["last_check"] = now
+        autosync.AUTO_SYNC["last_result"] = {k: result.get(k) for k in
+                                             ("ok", "labels", "sales", "completed", "message")}
+        errors = [r.get("error") for r in (result.get("accounts") or {}).values()
+                  if isinstance(r, dict) and r.get("error")]
+        autosync.AUTO_SYNC["last_error"] = " ; ".join(errors) if errors and not result.get("ok") else None
+        autosync.auto_sync_state_save()
+
+        self.refresh()  # remet la barre d'état à jour : le résumé s'affiche après
         self._reload_sales_if_visible()
-        self.status.showMessage(result.get("message") or "Synchronisation terminée.", 15000)
+        new = int(result.get("labels") or 0) + int(result.get("sales") or 0) + int(result.get("completed") or 0)
+        if mode == "auto":
+            if new > 0:
+                self.status.showMessage(f"Synchronisation automatique — {message}", 15000)
+                if self._tray is not None:
+                    try:
+                        self._tray.showMessage("Nouveautés Vinted", message,
+                                               QSystemTrayIcon.MessageIcon.Information, 8000)
+                    except Exception:
+                        pass
+            # rien de nouveau : silencieux (pas de notification inutile)
+        else:
+            self.status.showMessage(message, 15000)
 
     def _update_merge(self, count):
         self.merge_btn.setText(f"Fusionner ({count})" if count else "Fusionner")
@@ -682,6 +812,13 @@ def run(argv=None):
     if icon is not None:
         app.setWindowIcon(icon)
     theme.apply(app)
+
+    try:
+        accounts.migrate_secrets()  # chiffre les anciens mots de passe en clair (DPAPI Windows)
+    except Exception:
+        pass
+    autosync.auto_sync_config_load()
+    autosync.auto_sync_state_load()
 
     # suivi automatique des colis : un passage au démarrage puis toutes les « interval_min »
     autotracking.auto_tracking_config_load()

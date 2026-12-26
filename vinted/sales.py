@@ -76,23 +76,41 @@ def sale_label_links(db):
 
     Le rapprochement se fait **à l'intérieur d'une même boîte mail** : un article vendu sur la
     boîte A ne doit jamais être rapproché d'un bordereau de la boîte B.
+
+    Pour un même article vendu plusieurs fois, le montant du mail « La transaction est
+    finalisée » sert d'indice : le bordereau est relié en priorité à la vente du même prix
+    parmi celles antérieures au bordereau (si elle est unique ou la plus ancienne de ce prix).
+    Sans cet indice (pas de finalisation, montant absent), on garde la règle historique :
+    la plus ancienne vente encore sans bordereau.
     """
+    completed = db.get("completed") or {}
     gs, gl, links = {}, {}, {}
     for s in db["sales"].values():
-        gs.setdefault((s.get("account"), s["group"]), []).append(s)
+        gs.setdefault((s.get("account"), s.get("group")), []).append(s)
     for l in db["labels"].values():
-        gl.setdefault((l.get("account"), l["group"]), []).append(l)
+        gl.setdefault((l.get("account"), l.get("group")), []).append(l)
     for g, ss in gs.items():
-        ss = sorted(ss, key=lambda s: s["sold_at"] or "")
+        ss = sorted(ss, key=lambda s: s.get("sold_at") or "")
         free = list(ss)
         for l in sorted(gl.get(g, []), key=lambda l: label_dt(l) or datetime.max):
             ldt = label_dt(l)
-            # le bordereau est demandé après la vente : on prend la plus ancienne vente encore sans bordereau
-            cand = next((s for s in free if not (ldt and s["sold_at"]) or
-                         datetime.fromisoformat(s["sold_at"]) <= ldt), None)
-            if cand:
-                free.remove(cand)
-                links[cand["id"]] = l
+            # le bordereau est demandé après la vente : ventes encore libres et antérieures
+            eligible = [s for s in free if not (ldt and s.get("sold_at")) or
+                        (s.get("sold_at") and datetime.fromisoformat(s["sold_at"]) <= ldt)]
+            if not eligible:
+                continue
+            done = completed.get(l.get("transaction") or l.get("id") or "") or {}
+            expected = done.get("amount")
+            cand = None
+            if expected is not None:
+                same_price = [s for s in eligible if s.get("price") is not None
+                              and abs(float(s["price"]) - float(expected)) < 0.001]
+                if same_price:
+                    cand = same_price[0]
+            if cand is None:
+                cand = eligible[0]  # la plus ancienne vente encore sans bordereau
+            free.remove(cand)
+            links[cand["id"]] = l
     return links
 
 

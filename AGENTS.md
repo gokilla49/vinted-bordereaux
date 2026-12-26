@@ -27,7 +27,7 @@ de commit en local sans push, et ne pas attendre la fin d'une série de modifica
 ## Tests à passer avant commit
 
 - `python -m py_compile app.py vinted/*.py` (obligatoire après toute édition Python).
-- L'application est **100 % native** (v3.2) : plus de serveur Flask ni de JS à vérifier.
+- L'application est **100 % native** (v3.3) : plus de serveur Flask ni de JS à vérifier.
 - Tests réels avec des scripts **jetables hors dépôt** (jamais committer) : lancer avec
   `QT_QPA_PLATFORM=offscreen` et `VINTED_DATA` dans un dossier temporaire (jamais le vrai
   `data/`), ou smoke natif : `VINTED_SMOKE_SECONDS=8` + `VINTED_NO_TRAY=1`, code de sortie 0.
@@ -41,7 +41,7 @@ de commit en local sans push, et ne pas attendre la fin d'une série de modifica
 - `packaging/BordereauxVentes.spec` : PyInstaller en mode « onefolder » (PySide6 + pypdf ;
   plus de webview, pystray ni PIL).
 - `packaging/installer.iss` : Inno Setup 7, installation **par utilisateur** (sans admin),
-  version 3.2.
+  version 3.3.
 - `packaging/build.ps1` : enchaîne PyInstaller → nettoyage de `dist\...\data` → Inno Setup.
 - Sorties (`dist/`, `build/`, `packaging/Output/`) : **non versionnées**.
 - `data/` ne doit **jamais** entrer dans le paquet ni dans l'installeur : il est exclu des deux.
