@@ -8,7 +8,7 @@ Application Windows **native** (PySide6) qui lit tes mails Vinted (ou des `.eml`
 - **Ventes & bénéfices** : lit les mails « Ton article s'est vendu ! » (prix, date, photo). Tu saisis tes coûts (achat, livraison, autres) et l'appli calcule bénéfices, marge, graphiques et statistiques (rythme, meilleur jour, délais…). Seules les ventes **confirmées** (« La transaction est finalisée ») entrent dans le chiffre d'affaires. Export CSV (compatible Excel FR).
 - **Boîte mail** : la connexion se configure directement dans l'appli (bouton « Réglages »), avec un test de connexion et la liste de tes dossiers. Aucun redémarrage nécessaire : les réglages s'appliquent immédiatement.
 
-Elle ne se connecte jamais à Vinted : uniquement à ta boîte mail, en lecture seule, et aux pages publiques de suivi des transporteurs.
+Elle ne se connecte jamais à ton compte Vinted : uniquement à ta boîte mail (IMAP, lecture seule), aux pages publiques de suivi des transporteurs, aux images produits Vinted (vignettes, mises en cache) et à GitHub pour la vérification de version.
 
 ## Installer l'application (Windows 10 22H2 / 11)
 
@@ -27,7 +27,10 @@ notification), la relancer réaffiche simplement sa fenêtre. Un clic sur une no
 colis parti rouvre aussi la fenêtre. Les erreurs sont journalisées dans `data/app.log`.
 
 **Raccourcis clavier** : `F5` synchroniser · `Ctrl+F` aller à la recherche (page Bordereaux) ·
-`Échap` effacer la recherche · `Ctrl+Q` quitter pour de bon.
+`Échap` effacer la recherche (page Bordereaux) · `Ctrl+Q` quitter pour de bon.
+
+**Thème** : l'interface suit le thème clair/sombre de Windows — palette Vinted (teal `#007782` sur
+fond clair ; anthracite et teal clair en sombre). `VINTED_THEME=dark|light` permet de forcer.
 
 ## Lancer depuis les sources (développement)
 
@@ -92,8 +95,9 @@ et Inno Setup 7. Le script utilise automatiquement `.venv\Scripts\python.exe` s'
 6. Clique sur **Synchroniser les boîtes mail** : toutes les boîtes actives sont lues, les
    bordereaux arrivent ensemble. Une boîte en erreur (mot de passe expiré) n'empêche pas les autres.
    Sur la page Ventes, le sélecteur « Historique » permet de choisir combien de jours relire.
-7. **Synchronisation automatique** (facultative) : dans **Réglages → Synchronisation automatique
-   des boîtes mail**, coche l'option et choisis l'intervalle (15 min à 24 h, 60 min par défaut).
+7. **Synchronisation automatique** (facultative, désactivée par défaut) : dans **Réglages →
+   Synchronisation automatique des boîtes mail**, coche l'option et choisis l'intervalle
+   (15 min à 24 h, 60 min par défaut).
    Au démarrage puis à cet intervalle, toutes les boîtes actives sont lues en arrière-plan (IMAP,
    lecture seule) et les nouveaux bordereaux / ventes / finalisations sont annoncés (barre d'état
    + notification). Réglage dans `data/settings.json` : `"mail_sync": {"auto": true, "interval_min": 60}`.
@@ -117,10 +121,12 @@ Sans IMAP, tu peux glisser des fichiers `.eml` dans la fenêtre ou utiliser **Aj
 
 Tout est dans le dossier `data/` : une base **SQLite** (`vinted.db`), les PDF des bordereaux
 (`pdfs/`), les photos d'articles mises en cache (`photos/`), les réglages (`settings.json`), les
-mots de passe des boîtes (`mail/`), l'état de la synchro automatique (`auto_sync.json`), le
-journal (`app.log`) et le verrou d'instance unique (`app.lock`). Rien ne sort de ta machine (hors
-la requête de vérification de version vers GitHub et les pages publiques de suivi).
-Les coûts que tu saisis ne sont jamais écrasés par une nouvelle synchronisation.
+mots de passe des boîtes (`mail/`), l'état de la synchro automatique (`auto_sync.json`), l'état
+du suivi automatique (`auto_tracking.json`), le journal (`app.log`) et le verrou d'instance
+unique (`app.lock`). Rien ne sort de ta machine, hormis les requêtes réseau indispensables :
+vérification de version vers GitHub, pages publiques de suivi des transporteurs et téléchargement
+des photos produits Vinted. Les coûts que tu saisis ne sont jamais écrasés par une nouvelle
+synchronisation.
 
 La base s'écrit **enregistrement par enregistrement** : modifier un bordereau n'écrit plus tout
 le fichier, et une coupure ne peut pas corrompre l'ensemble des données.
@@ -173,8 +179,9 @@ Le projet peut vivre sur un partage SMB et être ouvert depuis plusieurs ordinat
 - Vente et bordereau sont associés par le titre de l'article, dans l'ordre chronologique ; quand
   un mail « La transaction est finalisée » existe, son montant départage les articles vendus
   plusieurs fois (le bordereau est relié en priorité à la vente du même prix).
-- Suivi automatique : Colissimo et Chronopost passent par le flux public de laposte.fr, Vinted Go par
-  celui de vintedgo.com. **Mondial Relay n'expose aucun suivi public sans compte** : pour ses colis,
-  utilise le bouton « Suivi » → « Page du transporteur » puis « Marquer envoyé ».
+- Suivi automatique : Colissimo, Chronopost et Colis Privé passent par le flux public de laposte.fr,
+  Vinted Go par celui de vintedgo.com. **Mondial Relay, GLS, DPD, UPS et Relais Colis n'ont pas de
+  suivi public intégré** : dans le bouton « Suivi », utilise **« Ouvrir + marquer envoyé »** (ouvre
+  la page du transporteur et marque le colis envoyé en un clic) ; « Copier » copie le n° de suivi.
 - Les photos d'articles sont chargées depuis les URLs Vinted (Internet nécessaire la première fois,
   puis cache local dans `data/photos/`).
