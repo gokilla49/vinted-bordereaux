@@ -543,6 +543,7 @@ class LabelsView(QListView):
         self.sort = "urgence"
         self.query = ""
         self.account = ""
+        self.category = ""          # filtre par catégorie (chip active), "" = toutes
         self.compact = False
         self.rows = []
         self.selected = set()
@@ -608,11 +609,17 @@ class LabelsView(QListView):
         self.account = account or ""
         self.rebuild()
 
+    def set_category(self, category):
+        self.category = category or ""
+        self.rebuild()
+
     def set_compact(self, compact):
         self.compact = bool(compact)
         self.rebuild()
 
     def _matches(self, row):
+        if self.category and row.get("category") != self.category:
+            return False
         if self.account and row.get("account") != self.account:
             return False
         q = norm_key(self.query)
@@ -623,11 +630,12 @@ class LabelsView(QListView):
         return q in norm_key(hay)
 
     def _empty_text(self):
-        if self.rows and (self.query or self.account):
-            return ("Aucun bordereau dans cette boîte pour l'instant." if not self.query
-                    else "Aucun bordereau ne correspond.")
         if self.query:
             return "Aucun bordereau ne correspond."
+        if self.category and self.rows:
+            return "Aucun bordereau dans cette catégorie."
+        if self.rows and self.account:
+            return "Aucun bordereau dans cette boîte pour l'instant."
         return ("Aucun bordereau pour l'instant.\n"
                 + ("Clique sur « Synchroniser les boîtes mail »." if self.imap_configured
                    else "Clique sur « Réglages » pour ajouter une boîte mail."))

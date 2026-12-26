@@ -81,6 +81,71 @@ def test_labels_view_flat_model_and_clicks(ui_app):
     win.close()
 
 
+def test_sidebar_navigation_responsive_and_category_filter(ui_app):
+    now = datetime.now()
+    db = storage.db_load()
+    add_account(db, "demo_a", label="Vinted A")
+    add_account(db, "demo_b", label="Vinted B", user="b@example.fr")
+    db["labels"]["urgent"] = make_label("urgent", article="PULL", account="demo_a", transaction="t1",
+                                        deadline=now + timedelta(hours=20))
+    db["labels"]["send"] = make_label("send", article="ROBE", account="demo_b", transaction="t2",
+                                      deadline=now + timedelta(days=5))
+    db["labels"]["done"] = make_label("done", article="VESTE", account="demo_a", transaction="t3",
+                                      mail_date=now - timedelta(hours=1))
+    make_completed(db, "t3", 30.0, when=now - timedelta(hours=1))
+    storage.db_save(db)
+
+    import vinted.ui.main_window as mw
+    from vinted import sales as vinted_sales
+    from vinted.ui import sidebar as sidebar_mod
+
+    win = mw.MainWindow()
+    win.resize(1280, 800)
+    win.show()
+    ui_app.processEvents()
+    assert win.minimumWidth() == 760 and win.minimumHeight() == 560
+    assert win.sidebar.collapsed is False and win.sidebar.width() == sidebar_mod.EXPANDED_WIDTH
+    assert not win.import_btn.isHidden() and not win.track_btn.isHidden() and win.more_btn.isHidden()
+    assert win.page_title.text() == "Bordereaux"
+
+    # navigation par la barre latérale
+    win.sidebar._nav[1][0].click()
+    ui_app.processEvents()
+    assert win.stack.currentIndex() == 1 and win.page_title.text() == "Ventes & bénéfices"
+    assert not win.sync_days.isHidden() and win.toolbar.isHidden() and win.strip.isHidden()
+
+    # repli en fenêtre étroite : barre latérale en icônes, actions secondaires dans ⋯
+    win.resize(860, 700)
+    ui_app.processEvents()
+    assert win.sidebar.collapsed is True and win.sidebar.width() == sidebar_mod.COLLAPSED_WIDTH
+    assert win.import_btn.isHidden() and win.track_btn.isHidden() and not win.more_btn.isHidden()
+    assert win.page_sub.isHidden() and win.sel_label.isHidden()
+
+    # retour Bordereaux + filtre par chip de catégorie
+    win.sidebar._nav[0][0].click()
+    ui_app.processEvents()
+    assert win.stack.currentIndex() == 0 and win.page_title.text() == "Bordereaux"
+    assert win.sync_days.isHidden() and not win.toolbar.isHidden()
+    assert sum(1 for it in win.view._model.items if it["type"] == "row") == 3
+    win.strip._buttons[vinted_sales.LAB_FINISHED].click()
+    ui_app.processEvents()
+    assert win.view.category == vinted_sales.LAB_FINISHED
+    ids = [it["row"]["id"] for it in win.view._model.items if it["type"] == "row"]
+    assert ids == ["done"], ids
+    win.strip._buttons[vinted_sales.LAB_FINISHED].click()
+    ui_app.processEvents()
+    assert win.view.category == ""
+    assert sum(1 for it in win.view._model.items if it["type"] == "row") == 3
+
+    # re-agrandir : la barre latérale se déploie et les boutons reviennent
+    win.resize(1280, 800)
+    ui_app.processEvents()
+    assert win.sidebar.collapsed is False
+    assert not win.import_btn.isHidden() and win.more_btn.isHidden()
+    win._force_quit = True
+    win.close()
+
+
 def test_sales_page_kpi_filters_and_cost_edit(ui_app):
     now = datetime.now()
     db = storage.db_load()

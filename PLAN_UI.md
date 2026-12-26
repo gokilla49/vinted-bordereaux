@@ -25,19 +25,29 @@ avec `demo-vinted-data` (hors dépôt), puis validation visuelle avant la phase 
 - [x] `theme.add_shadow(widget)` (QGraphicsDropShadowEffect) ; appliqué aux cartes KPI et
       graphiques de la page Ventes.
 - [x] Page Ventes : icônes colorées + valeurs colorées dans les KPI, icônes dans les titres de
-      cartes, graphiques aux couleurs Vinted (CA teal, bénéfice aqua, coûts ambre/corail).
+      cartes, graphiques aux couleurs Vinted.
+- [x] Diagramme en anneau : palette « Éditorial G1 » (ardoise `#2f4858` / `#6e8b99` / `#b7cdd2`
+      + accent teal `#007782`), dégradé léger, filet blanc entre parts, total au centre ;
+      barres/courbes CA en ardoise, bénéfice en teal.
 
 ## Phase B — Barre latérale + header + filtres responsive
-- [ ] `vinted/ui/sidebar.py` : barre latérale teal dégradée (marque « Vinted » + sous-titre,
-      Boutons nav Bordereaux / Ventes & bénéfices / Réglages, pied de barre : statut de
-      synchronisation compact), version étroite en icônes seules (tooltips).
-- [ ] `MainWindow` : remplacement du header par sidebar + barre supérieure de contenu (titre de
-      page, actions contextuelles avec icônes : Ajouter des .eml, Vérifier les suivis,
-      Synchroniser, Réglages) ; actions secondaires dans un menu « ⋯ » en largeur moyenne/étroite.
-- [ ] Barre d'outils Bordereaux sur 2 rangées adaptatives (recherche avec icône + tri + boîte /
-      sélection + Fusionner + Compacte) ; FlowLayout maison pour le retour à la ligne.
-- [ ] Chips de catégories cliquables (filtre par catégorie) et repliables sur plusieurs lignes.
-- [ ] `Tests` de rendu multi-largeurs (1440 / 1100 / 860) + clics sidebar.
+- [x] `vinted/ui/sidebar.py` : barre latérale teal dégradée (pastille « V » + « Vinted /
+      Bordereaux & ventes », nav Bordereaux / Ventes & bénéfices avec icônes recolorées,
+      pied : dernière synchro, Réglages, version) ; repliée en icônes seules sous 1080 px
+      (largeur 68 px, info-bulles).
+- [x] `MainWindow` : header remplacé par sidebar + barre supérieure (titre + sous-titre de
+      page, combo historique sur Ventes, boutons à icônes Ajouter des .eml / Vérifier les
+      suivis / Synchroniser) ; en étroit (< 1080 px) : « Synchroniser » raccourci + menu « ⋯ »
+      (Ajouter des .eml, Vérifier les suivis) ; sous 900 px : sous-titre et libellé de
+      sélection masqués. Barre d'état déplacée dans la colonne de contenu (sidebar pleine hauteur).
+- [x] Barre d'outils Bordereaux sur 2 rangées (recherche avec icône intégrée + boîte + tri /
+      sélection + Fusionner + Vue compacte) ; `vinted/ui/flow_layout.py` (FlowLayout) pour le
+      retour à la ligne.
+- [x] `CategoryStrip` : chips colorées par catégorie (fond pastel, point coloré, compteur),
+      **cliquables pour filtrer** la liste (re-clic = tout), repliées sur plusieurs lignes ;
+      `LabelsView.set_category()` + état vide « Aucun bordereau dans cette catégorie. ».
+- [x] Fenêtre minimale 760 × 560 px ; test ajouté (`test_sidebar_navigation_responsive_and_category_filter`)
+      + rendus large 1320 / étroit 800 vérifiés.
 
 ## Phase C — Liste des bordereaux responsive & moderne
 - [ ] Délégué : mode « ligne » (large) ↔ « carte 2 étages » (étroit), boutons icônes avec

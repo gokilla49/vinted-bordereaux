@@ -273,6 +273,15 @@ def _draw_icon(painter, name, size, color):
         poly([(0.15, 0.58), (0.15, 0.83), (0.85, 0.83), (0.85, 0.58)])
         poly([(0.15, 0.58), (0.32, 0.28), (0.68, 0.28), (0.85, 0.58)])
         line(0.36, 0.6, 0.64, 0.6)
+    elif name == "more":
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(color)
+        for cx in (0.24, 0.5, 0.76):
+            painter.drawEllipse(pt(cx, 0.5), 0.068 * s, 0.068 * s)
+    elif name == "list":
+        for y in (0.28, 0.5, 0.72):
+            line(0.36, y, 0.84, y)
+            circle(0.17, y, 0.035)
     elif name in ("euro", "euro-sign"):
         # glyphe € dessiné en texte (net et simple)
         font = QFont("Segoe UI")
@@ -386,6 +395,14 @@ def stylesheet(c):
     QPushButton#nav:hover {{ background: {c['sidebar_soft']}; color: {c['sidebar_ink']}; }}
     QPushButton#nav:checked {{ background: {c['card']}; color: {c['accent']}; }}
     QPushButton#nav:disabled {{ color: {c['sidebar_muted']}; }}
+    QPushButton#nav[collapsed="true"] {{ padding: 10px; text-align: center; }}
+
+    /* ----- barre supérieure de contenu ----- */
+    QFrame#topbar {{ background: transparent; border: 0; }}
+    QLabel#page-title {{ font-size: 21px; font-weight: 800; color: {c['text']}; background: transparent; }}
+    QLabel#page-sub {{ font-size: 12px; color: {c['muted']}; background: transparent; }}
+    QPushButton#iconbtn {{ padding: 8px 11px; }}
+    QPushButton::menu-indicator {{ image: none; width: 0px; }}
 
     /* ----- boutons ----- */
     QPushButton {{
@@ -419,6 +436,7 @@ def stylesheet(c):
         border-radius: {ctrl}px; padding: 8px 12px; min-height: 19px;
         selection-background-color: {accent}; selection-color: {accent_fg};
     }}
+    QLineEdit#search {{ padding-left: 34px; }}
     QLineEdit:hover, QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover,
     QPlainTextEdit:hover, QTextEdit:hover {{ border-color: {field_hover}; }}
     QLineEdit:focus, QComboBox:focus, QComboBox:on, QSpinBox:focus, QDoubleSpinBox:focus,

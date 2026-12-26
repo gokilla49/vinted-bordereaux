@@ -15,11 +15,12 @@ from datetime import datetime
 
 from PySide6.QtCore import (QCoreApplication, QLockFile, QSettings, QSize, Qt, QThread, QTimer,
                             QUrl, Signal)
-from PySide6.QtGui import QDesktopServices, QIcon, QKeySequence, QShortcut
+from PySide6.QtGui import (QColor, QDesktopServices, QIcon, QKeySequence, QPainter, QPixmap,
+                           QShortcut)
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel,
                                QLineEdit, QMainWindow, QMenu, QPushButton, QStackedWidget,
-                               QSystemTrayIcon, QVBoxLayout, QWidget)
+                               QStatusBar, QSystemTrayIcon, QVBoxLayout, QWidget)
 
 from vinted import (APP_VERSION, accounts, autosync, autotracking, sales, services, tracking,
                     updates)
@@ -27,9 +28,11 @@ from vinted.storage import STATIC, db_load, db_save
 from vinted.ui import theme
 from vinted.ui.actions import import_eml as actions_import
 from vinted.ui.actions import merge_pdfs as actions_merge
+from vinted.ui.flow_layout import FlowLayout
 from vinted.ui.labels_view import LabelsView
 from vinted.ui.sales_page import SalesPage
 from vinted.ui.settings_dialog import SettingsDialog
+from vinted.ui.sidebar import Sidebar
 from vinted.ui.sync import sync_all
 
 APP_TITLE = "Bordereaux & Ventes"
@@ -80,44 +83,88 @@ class _UpdateWorker(QThread):
 
 
 class CategoryStrip(QWidget):
-    """Bandeau des catégories : nom + compteur + liseré de couleur."""
+    """Chips colorées par catégorie : un clic filtre la liste, un second clic affiche tout.
+
+    Disposition en flux (FlowLayout) : les chips passent à la ligne en fenêtre étroite.
+    """
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.colors = theme.palette()
-        self.row = QHBoxLayout(self)
-        self.row.setContentsMargins(0, 0, 0, 0)
-        self.row.setSpacing(8)
-        self._build({})
+        self.counts = {}
+        self.current = ""
+        self.on_pick = None
+        self._buttons = {}
+        self.flow = FlowLayout(self, margin=0, h_spacing=8, v_spacing=8)
+        self._build()
 
-    def _build(self, counts):
-        while self.row.count():
-            item = self.row.takeAt(0)
+    def _dot_icon(self, color):
+        pix = QPixmap(18, 18)
+        pix.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pix)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(color))
+        painter.drawEllipse(4, 4, 10, 10)
+        painter.end()
+        pix.setDevicePixelRatio(2.0)
+        return QIcon(pix)
+
+    def _chip_qss(self, col, active):
+        c = self.colors
+        dark = QColor(c["bg"]).lightness() < 128
+        if not active:
+            return (
+                f"QPushButton {{ background: {c['line_soft']}; color: {c['muted']};"
+                f" border: 1px solid transparent; border-radius: 15px; padding: 6px 12px;"
+                f" font-weight: 600; font-size: 13px; }}"
+                f"QPushButton:hover {{ border-color: {c['line']}; }}"
+                f"QPushButton:checked {{ background: {c['line']}; color: {c['text']}; }}"
+            )
+        soft = theme._mix(c["card"], col, 0.16 if not dark else 0.24)
+        on_color = "#10272b" if QColor(col).lightness() > 160 else "#ffffff"
+        return (
+            f"QPushButton {{ background: {soft}; color: {c['text']}; border: 1px solid transparent;"
+            f" border-radius: 15px; padding: 6px 12px; font-weight: 600; font-size: 13px; }}"
+            f"QPushButton:hover {{ border-color: {col}; }}"
+            f"QPushButton:checked {{ background: {col}; color: {on_color}; border-color: {col}; }}"
+        )
+
+    def _build(self):
+        while self.flow.count():
+            item = self.flow.takeAt(0)
             w = item.widget()
             if w:
                 w.deleteLater()
+        self._buttons = {}
         for key, title, _hint in sales.LAB_CATEGORIES:
-            chip = QFrame()
-            chip.setObjectName("card")
-            lay = QHBoxLayout(chip)
-            lay.setContentsMargins(10, 6, 10, 6)
-            lay.setSpacing(8)
-            dot = QFrame()
-            dot.setFixedSize(6, 22)
-            dot.setStyleSheet(
-                "background: %s; border-radius: 3px;" % self.colors[theme.CATEGORY_COLORS[key]])
-            label = QLabel(title)
-            label.setStyleSheet("font-weight: 600;")
-            n = QLabel(str(counts.get(key, 0)))
-            n.setObjectName("muted")
-            lay.addWidget(dot)
-            lay.addWidget(label)
-            lay.addWidget(n)
-            self.row.addWidget(chip)
-        self.row.addStretch(1)
+            n = int(self.counts.get(key, 0))
+            col = self.colors[theme.CATEGORY_COLORS.get(key, "cancel")]
+            btn = QPushButton(f"{title}   {n}")
+            btn.setCheckable(True)
+            btn.setChecked(self.current == key)
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.setIcon(self._dot_icon(col if n else self.colors["cancel"]))
+            btn.setIconSize(QSize(9, 9))
+            btn.setStyleSheet(self._chip_qss(col, bool(n)))
+            btn.clicked.connect(lambda _=False, k=key: self._clicked(k))
+            self._buttons[key] = btn
+            self.flow.addWidget(btn)
+
+    def _clicked(self, key):
+        new = "" if self.current == key else key
+        self.set_selected(new)
+        if self.on_pick:
+            self.on_pick(new)
+
+    def set_selected(self, key):
+        self.current = key or ""
+        for k, btn in self._buttons.items():
+            btn.setChecked(k == self.current)
 
     def update_counts(self, counts):
-        self._build(counts)
+        self.counts = dict(counts or {})
+        self._build()
 
 
 class MainWindow(QMainWindow):
@@ -125,7 +172,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.setWindowTitle(APP_TITLE)
         self.resize(1280, 880)
-        self.setMinimumSize(QSize(900, 580))
+        self.setMinimumSize(QSize(760, 560))
         self.setAcceptDrops(True)
         self.colors = theme.palette()
         self._sync_worker = None
@@ -134,6 +181,9 @@ class MainWindow(QMainWindow):
         self._update_worker = None
         self._update_version = ""
         self._update_url = ""
+        self._ui_narrow = None
+        self._ui_tight = None
+        self._category_filter = ""
         self.settings = QSettings()
         self._tray = None             # QSystemTrayIcon fourni par run() (None en test)
         self._tray_notified = False
@@ -144,14 +194,24 @@ class MainWindow(QMainWindow):
 
         central = QWidget()
         self.setCentralWidget(central)
-        outer = QVBoxLayout(central)
+        outer = QHBoxLayout(central)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
-        outer.addWidget(self._header())
+
+        self.sidebar = Sidebar()
+        self.sidebar.navigate.connect(self._show_page)
+        self.sidebar.settings_clicked.connect(self.open_settings)
+        outer.addWidget(self.sidebar)
+
+        right = QWidget()
+        right_lay = QVBoxLayout(right)
+        right_lay.setContentsMargins(0, 0, 0, 0)
+        right_lay.setSpacing(0)
+        right_lay.addWidget(self._topbar())
 
         body = QWidget()
         body_lay = QVBoxLayout(body)
-        body_lay.setContentsMargins(18, 14, 18, 16)
+        body_lay.setContentsMargins(20, 14, 20, 16)
         body_lay.setSpacing(12)
 
         self.update_banner = self._update_banner()  # masquée tant qu'aucune mise à jour n'est trouvée
@@ -165,6 +225,7 @@ class MainWindow(QMainWindow):
         self.toolbar = self._toolbar()
         body_lay.addWidget(self.toolbar)
         self.strip = CategoryStrip()
+        self.strip.on_pick = self._on_category
         body_lay.addWidget(self.strip)
 
         self.sales_page = SalesPage()
@@ -173,11 +234,18 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(self.sales_page)
         body_lay.addWidget(self.stack, 1)
 
-        outer.addWidget(body, 1)
-        self.status = self.statusBar()
-        self._show_page(0)  # onglet actif mis en avant dès le démarrage
+        right_lay.addWidget(body, 1)
+        # barre d'état dans la colonne de droite : la barre latérale va jusqu'en bas
+        self.status = QStatusBar(right)
+        self.status.setSizeGripEnabled(False)
+        self.status.setStyleSheet(
+            f"QStatusBar {{ background: transparent; color: {self.colors['muted']}; border: 0; }}")
+        right_lay.addWidget(self.status)
+        outer.addWidget(right, 1)
+        self._show_page(0)  # page active dès le démarrage
         self.refresh()
         self._load_settings()
+        self._apply_responsive()
 
         # arrière-plan : suivi auto (résultat + synchro auto des mails dues) vérifié toutes les 30 s
         self.tracking_timer = QTimer(self)
@@ -189,26 +257,26 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(2500, self._check_updates)    # recherche de mise à jour discrète
 
     # ---------- construction ----------
-    def _header(self):
-        header = QFrame()
-        header.setObjectName("header")
-        lay = QHBoxLayout(header)
-        lay.setContentsMargins(18, 10, 18, 10)
-        lay.setSpacing(8)
+    def _topbar(self):
+        """Barre supérieure de contenu : titre de page + actions (repliées dans ⋯ en étroit)."""
+        c = self.colors
+        bar = QFrame()
+        bar.setObjectName("topbar")
+        lay = QHBoxLayout(bar)
+        lay.setContentsMargins(20, 14, 20, 8)
+        lay.setSpacing(10)
 
-        title = QLabel("Vinted")
-        title.setStyleSheet("font-size: 16px; font-weight: 700;")
-        lay.addWidget(title)
+        titles = QVBoxLayout()
+        titles.setSpacing(1)
+        self.page_title = QLabel("Bordereaux")
+        self.page_title.setObjectName("page-title")
+        self.page_sub = QLabel("Suivi des envois, bordereaux et colis Vinted")
+        self.page_sub.setObjectName("page-sub")
+        titles.addWidget(self.page_title)
+        titles.addWidget(self.page_sub)
+        lay.addLayout(titles)
+        lay.addStretch(1)
 
-        self.tab_bordereaux = QPushButton("Bordereaux")
-        self.tab_bordereaux.setCheckable(True)
-        self.tab_bordereaux.setChecked(True)
-        self.tab_ventes = QPushButton("Ventes & bénéfices")
-        self.tab_ventes.setCheckable(True)
-        self.tab_bordereaux.clicked.connect(lambda: self._show_page(0))
-        self.tab_ventes.clicked.connect(lambda: self._show_page(1))
-        lay.addWidget(self.tab_bordereaux)
-        lay.addWidget(self.tab_ventes)
         self.sync_days = QComboBox()
         self.sync_days.setToolTip("Combien d'historique relire dans ta boîte mail (page Ventes)")
         for text, days in (("Historique : 90 j", 90), ("Historique : 30 j", 30),
@@ -216,62 +284,91 @@ class MainWindow(QMainWindow):
             self.sync_days.addItem(text, days)
         self.sync_days.setVisible(False)
         lay.addWidget(self.sync_days)
-        lay.addStretch(1)
 
         self.import_btn = QPushButton("Ajouter des .eml")
+        self.import_btn.setIcon(theme.icon("upload", c["text"], 16))
         self.import_btn.setToolTip("Importer des mails Vinted enregistrés (.eml) — ou glisse-les sur la fenêtre")
         self.import_btn.clicked.connect(self._import_eml)
         lay.addWidget(self.import_btn)
+
         self.track_btn = QPushButton("Vérifier les suivis")
+        self.track_btn.setIcon(theme.icon("shield-check", c["text"], 16))
         self.track_btn.setToolTip("Interroge Colissimo, Chronopost et Vinted Go pour chaque n° de suivi")
         self.track_btn.clicked.connect(self.check_tracking)
         lay.addWidget(self.track_btn)
-        self.sync_btn = QPushButton("Synchroniser les boîtes mail")
+
+        self.sync_btn = QPushButton()
+        self.sync_btn.setIcon(theme.icon("refresh", c["accent_ink"], 16))
         self.sync_btn.setObjectName("primary")
         self.sync_btn.clicked.connect(self.sync)
         lay.addWidget(self.sync_btn)
-        self.settings_btn = QPushButton("Réglages")
-        self.settings_btn.setToolTip("Connexion à ta boîte mail, dossier, redémarrage")
-        self.settings_btn.clicked.connect(self.open_settings)
-        lay.addWidget(self.settings_btn)
-        return header
+
+        # menu « ⋯ » : actions secondaires repliées quand la fenêtre est étroite
+        self.more_btn = QPushButton()
+        self.more_btn.setObjectName("iconbtn")
+        self.more_btn.setIcon(theme.icon("more", c["text"], 18))
+        self.more_btn.setToolTip("Plus d'actions")
+        menu = QMenu(self)
+        act_import = menu.addAction(theme.icon("upload", c["text"], 16), "Ajouter des .eml")
+        act_import.triggered.connect(self._import_eml)
+        self.more_track_action = menu.addAction(theme.icon("shield-check", c["text"], 16),
+                                                "Vérifier les suivis")
+        self.more_track_action.triggered.connect(self.check_tracking)
+        self.more_btn.setMenu(menu)
+        self.more_btn.setVisible(False)
+        lay.addWidget(self.more_btn)
+        return bar
 
     def _toolbar(self):
-        bar = QFrame()
-        lay = QHBoxLayout(bar)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(10)
+        """Filtres de la page Bordereaux sur deux rangées (recherche / tri puis actions)."""
+        c = self.colors
+        bar = QWidget()
+        col = QVBoxLayout(bar)
+        col.setContentsMargins(0, 0, 0, 0)
+        col.setSpacing(8)
+
+        row1 = QHBoxLayout()
+        row1.setSpacing(10)
         self.search = QLineEdit()
+        self.search.setObjectName("search")
         self.search.setPlaceholderText("Rechercher : article, n° de transaction, n° de suivi…")
         self.search.setClearButtonEnabled(True)
-        lay.addWidget(self.search, 3)
+        self.search.addAction(theme.icon("search", c["muted"], 16),
+                              QLineEdit.ActionPosition.LeadingPosition)
+        row1.addWidget(self.search, 4)
+
+        self.account_box = QComboBox()
+        self.account_box.setToolTip("Filtrer par boîte mail")
+        self.account_box.setMinimumWidth(150)
+        row1.addWidget(self.account_box, 2)
 
         self.sort = QComboBox()
         for label, key in (("Urgence (échéance)", "urgence"), ("Plus récent", "recent"),
                            ("Plus ancien", "ancien"), ("Article A → Z", "article"),
                            ("Transporteur", "transporteur"), ("Montant", "montant")):
             self.sort.addItem(label, key)
-        lay.addWidget(self.sort, 1)
+        row1.addWidget(self.sort, 2)
+        col.addLayout(row1)
 
-        self.account_box = QComboBox()
-        self.account_box.setToolTip("Filtrer par boîte mail")
-        self.account_box.setMinimumWidth(160)
-        lay.addWidget(self.account_box, 1)
-        lay.addStretch(1)
-
+        row2 = QHBoxLayout()
+        row2.setSpacing(8)
         self.sel_label = QLabel("Aucun bordereau sélectionné")
         self.sel_label.setObjectName("muted")
-        lay.addWidget(self.sel_label)
+        row2.addWidget(self.sel_label)
+        row2.addStretch(1)
 
         self.merge_btn = QPushButton("Fusionner")
+        self.merge_btn.setIcon(theme.icon("layers", c["text"], 16))
         self.merge_btn.setEnabled(False)
         self.merge_btn.setToolTip("Fusionner les bordereaux cochés en un seul PDF")
         self.merge_btn.clicked.connect(self._merge_selected)
-        lay.addWidget(self.merge_btn)
+        row2.addWidget(self.merge_btn)
 
         self.compact_btn = QPushButton("Vue compacte")
+        self.compact_btn.setIcon(theme.icon("list", c["text"], 16))
         self.compact_btn.setCheckable(True)
-        lay.addWidget(self.compact_btn)
+        row2.addWidget(self.compact_btn)
+        col.addLayout(row2)
 
         self.search.textChanged.connect(self._on_search)
         self.sort.currentIndexChanged.connect(
@@ -338,18 +435,62 @@ class MainWindow(QMainWindow):
 
     def _show_page(self, index):
         self.stack.setCurrentIndex(index)
-        self.tab_bordereaux.setChecked(index == 0)
-        self.tab_ventes.setChecked(index == 1)
+        self.sidebar.set_page(index)
+        if index == 0:
+            self.page_title.setText("Bordereaux")
+            self.page_sub.setText("Suivi des envois, bordereaux et colis Vinted")
+        else:
+            self.page_title.setText("Ventes & bénéfices")
+            self.page_sub.setText("Chiffre d'affaires, bénéfices et statistiques")
         for w in (self.toolbar, self.strip):
             w.setVisible(index == 0)
         self.sync_days.setVisible(index == 1)
         if index == 1:
             self.sales_page.reload()
-        self.tab_bordereaux.setObjectName("primary" if index == 0 else "")
-        self.tab_ventes.setObjectName("primary" if index == 1 else "")
-        for b in (self.tab_bordereaux, self.tab_ventes):
-            b.style().unpolish(b)
-            b.style().polish(b)
+
+    # ---------- responsive ----------
+    BREAK_NARROW = 1080   # barre latérale en icônes + actions secondaires dans le menu ⋯
+    BREAK_TIGHT = 900     # masque le sous-titre de page et le libellé de sélection
+
+    def _sync_button_text(self):
+        return "Synchroniser" if self.width() < self.BREAK_NARROW else "Synchroniser les boîtes mail"
+
+    def _apply_responsive(self, width=None):
+        width = self.width() if width is None else width
+        narrow = width < self.BREAK_NARROW
+        tight = width < self.BREAK_TIGHT
+        if self._ui_narrow != narrow:
+            self._ui_narrow = narrow
+            self.sidebar.set_collapsed(narrow)
+            self.import_btn.setVisible(not narrow)
+            self.track_btn.setVisible(not narrow)
+            self.more_btn.setVisible(narrow)
+            if not self._sync_busy():
+                self.sync_btn.setText(self._sync_button_text())
+        if self._ui_tight != tight:
+            self._ui_tight = tight
+            self.page_sub.setVisible(not tight)
+            self.sel_label.setVisible(not tight)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._apply_responsive(event.size().width())
+
+    def _on_category(self, key):
+        """Filtre la liste des bordereaux sur la catégorie cliquée ("" = toutes)."""
+        self._category_filter = key or ""
+        self.view.set_category(self._category_filter)
+
+    def _update_sidebar_status(self):
+        raw = autosync.AUTO_SYNC.get("last_check")
+        if raw:
+            try:
+                when = datetime.fromisoformat(raw).strftime("%d/%m %H:%M")
+                self.sidebar.set_sync_status(f"Dernière synchro : {when}")
+                return
+            except ValueError:
+                pass
+        self.sidebar.set_sync_status("Aucune synchro récente")
 
     def _on_search(self, text):
         """Recherche différée : on ne reconstruit pas la liste à chaque frappe."""
@@ -382,6 +523,7 @@ class MainWindow(QMainWindow):
         self._fill_accounts(db)
         comptes = len(db.get("accounts") or {})
         self.status.showMessage("%d bordereaux · %d boîte(s) mail" % (len(rows), comptes))
+        self._update_sidebar_status()
 
     def _fill_accounts(self, db):
         """Filtre « boîte » : visible seulement à partir de deux boîtes."""
@@ -447,7 +589,7 @@ class MainWindow(QMainWindow):
     def _on_synced(self, result):
         mode = self._sync_mode
         self.sync_btn.setEnabled(True)
-        self.sync_btn.setText("Synchroniser les boîtes mail")
+        self.sync_btn.setText(self._sync_button_text())
         message = result.get("message") or "Synchronisation terminée."
 
         # état du dernier passage (auto ou manuel), utilisé par la synchro automatique
@@ -510,6 +652,7 @@ class MainWindow(QMainWindow):
             return
         self.track_btn.setEnabled(False)
         self.track_btn.setText("Vérification…")
+        self.more_track_action.setEnabled(False)
         self.status.showMessage("Vérification des suivis (Colissimo, Chronopost, Vinted Go)…")
         self._tracking_worker = _TrackingWorker()
         self._tracking_worker.done.connect(self._on_tracked)
@@ -518,6 +661,7 @@ class MainWindow(QMainWindow):
     def _on_tracked(self, summary):
         self.track_btn.setEnabled(True)
         self.track_btn.setText("Vérifier les suivis")
+        self.more_track_action.setEnabled(True)
         parts = [f"{int(summary.get('checked') or 0)} suivi(s) vérifié(s)"]
         if summary.get("shipped"):
             parts.append(f"{summary['shipped']} colis détecté(s) comme envoyé(s)")
