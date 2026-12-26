@@ -175,6 +175,14 @@ powershell -NoProfile -File packaging\build.ps1
   qui n'est plus écrasé par la barre d'état.
 - **Release GitHub v3.1** (26/12/2026) : https://github.com/gokilla49/vinted-bordereaux/releases/tag/v3.1
   — installeur `BordereauxVentes-Setup-3.1.exe` (look d'avant la palette Vinted).
+- **Release GitHub v3.5 publiée** (26/12/2026, « Latest ») :
+  https://github.com/gokilla49/vinted-bordereaux/releases/tag/v3.5 — asset
+  `BordereauxVentes-Setup-3.5.exe` (56 477 350 octets, SHA-256
+  `1D01AA9195E3E3C204D7912A391A2ABE5163C6587C6373FC05F33BD3FBFAABB1`), tag `v3.5` sur le commit
+  `4ab3b6e`. Contenu : refonte UI « Vinted affirmé » (phases A à F de `PLAN_UI.md`), 27 tests,
+  CI verte. Correctif de test : nettoyage du dossier `data/` des tests plus robuste sous Windows
+  (`conftest._wipe_data_dir`, échec intermittent du run CI de la phase E). Dernier ajustement de
+  recette : liste des boîtes à 196 px (`Toutes les boîtes` lisible à 860 px).
 - **Release GitHub v3.4 publiée** (26/12/2026, « Latest ») :
   https://github.com/gokilla49/vinted-bordereaux/releases/tag/v3.4 — asset
   `BordereauxVentes-Setup-3.4.exe` (56 464 397 octets, SHA-256
