@@ -11,7 +11,7 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QApplication, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit,
                                QMainWindow, QPushButton, QStackedWidget, QVBoxLayout, QWidget)
 
-from vinted import accounts, sales
+from vinted import accounts, sales, services
 from vinted.storage import db_load
 from vinted.ui import theme
 from vinted.ui.actions import import_eml as actions_import
@@ -218,7 +218,7 @@ class MainWindow(QMainWindow):
     def refresh(self):
         try:
             db = db_load()
-            rows = sales.label_categories(db)
+            rows = services.label_rows(db)
         except Exception as exc:
             self.status.showMessage("Lecture impossible : %s" % exc)
             return

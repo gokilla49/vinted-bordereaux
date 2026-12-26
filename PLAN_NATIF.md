@@ -18,9 +18,10 @@ Règle : une phase terminée = tests réels + `CONTEXT.md` à jour + commit + pu
 - [x] Coûts des ventes : case vide = `None` (non saisi), valeur invalide refusée avec message
 
 ## Phase 1 — Couche métier partagée
-- [ ] `vinted/services.py` : construction des lignes bordereaux (photo de groupe) et ventes
-      (statut, `ship_hours`, `label_id`, `photo`), export CSV complet, sync, test IMAP
-- [ ] `app.py` (web) et `vinted/ui/*` consomment ces fonctions (une seule source de vérité)
+- [x] `vinted/services.py` : lignes bordereaux (photo de groupe), lignes ventes (statut,
+      `ship_hours`, `label_id`, `photo`), export CSV complet, lecture des montants
+- [x] `app.py` (web) et `vinted/ui/*` (fenêtre principale, page Ventes) consomment ces fonctions
+- [x] Bonus : `label_dt` réparé dans `vinted/sales.py` (import `parsedate_to_datetime` manquant)
 
 ## Phase 2 — Parité « Bordereaux »
 - [ ] Vignettes photo asynchrones + cache disque (fallback icône)

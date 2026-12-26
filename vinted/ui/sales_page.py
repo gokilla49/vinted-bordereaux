@@ -14,11 +14,11 @@ from PySide6.QtGui import QColor, QDesktopServices, QPainter, QPen
 from PySide6.QtWidgets import (QAbstractItemView, QFrame, QHBoxLayout, QHeaderView, QLabel,
                                QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
-from vinted import sales
+from vinted import sales, services
 from vinted.storage import db_load, db_save
 from vinted.ui import theme
 
-COST_FIELDS = ("cost_purchase", "cost_shipping", "cost_other")
+COST_FIELDS = services.COST_FIELDS
 
 
 class RevenueChart(QWidget):
@@ -140,25 +140,28 @@ class SalesPage(QWidget):
 
     # ---------- données ----------
     def reload(self):
-        db = db_load()
-        statuses = sales.sale_statuses(db)
-        statut_fr = {"confirmee": "Confirmée", "attente": "En attente", "annulee": "Annulée"}
         self.rows = []
-        for sid, s in db["sales"].items():
-            st = statuses.get(sid, {})
+        for s in services.sale_rows(db_load()):  # déjà triées : vente la plus récente d'abord
+            st = s.get("status", sales.STATUS_PENDING)
             self.rows.append({
-                "id": sid,
+                "id": s["id"],
                 "article": s.get("article") or "",
                 "sold_at": (s.get("sold_at") or "")[:10],
                 "price": float(s.get("price") or 0),
                 # None = coût non saisi (affiché vide) ; 0 = coût explicitement nul
                 "costs": [None if s.get(k) is None else float(s.get(k)) for k in COST_FIELDS],
-                "status": st.get("status", "attente"),
-                "status_label": statut_fr.get(st.get("status"), "En attente"),
+                "status": st,
+                "status_label": services.STATUS_FR.get(st, "En attente"),
+                "photo": s.get("photo"),
+                "ship_hours": s.get("ship_hours"),
+                "label_id": s.get("label_id"),
+                "listed_at": s.get("listed_at") or "",
+                "note": s.get("note") or "",
+                "group": s.get("group") or "",
+                "completed_at": s.get("completed_at"),
             })
-        self.rows.sort(key=lambda r: r["sold_at"], reverse=True)
         self._fill()
-        self._kpis(statuses)
+        self._kpis()
         self._chart()
 
     def _fill(self):
@@ -195,28 +198,23 @@ class SalesPage(QWidget):
             return
         r = self.rows[item.row()]
         col = item.column() - 3
-        raw = (item.text() or "").replace(",", ".").replace("€", "").strip()
-        if raw == "":
-            value = None  # case vidée = coût non saisi (comme l'ancienne interface web)
-        else:
-            try:
-                value = round(float(raw), 2)
-                if value < 0 or value > 100000:
-                    raise ValueError("hors limites")
-            except ValueError:
-                self.info.setText("Valeur invalide : saisis un montant positif (ou laisse vide).")
-                self._loading = True
-                prev = r["costs"][col]
-                item.setText("" if prev is None else f"{prev:.2f}")
-                self._loading = False
-                return
+        try:
+            # case vide = None (coût non saisi) ; même lecture des montants que l'ancienne UI web
+            value = services.parse_amount(item.text())
+        except ValueError:
+            self.info.setText("Valeur invalide : saisis un montant positif (ou laisse vide).")
+            self._loading = True
+            prev = r["costs"][col]
+            item.setText("" if prev is None else f"{prev:.2f}")
+            self._loading = False
+            return
         r["costs"][col] = value
         self._loading = True
         item.setText("" if value is None else f"{value:.2f}")
         self._loading = False
         self._profit_cell(item.row())
         self._save_costs(r)
-        self._kpis(sales.sale_statuses(db_load()))
+        self._kpis()
 
     @staticmethod
     def _save_costs(row):
@@ -229,7 +227,7 @@ class SalesPage(QWidget):
         db_save(db)
 
     # ---------- indicateurs ----------
-    def _kpis(self, statuses):
+    def _kpis(self):
         ca = profit = 0.0
         confirmed = 0
         costs_total = 0.0

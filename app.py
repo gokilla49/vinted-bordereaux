@@ -16,7 +16,6 @@ Tout reste en local (127.0.0.1). Aucune connexion à Vinted.
 """
 import argparse
 import base64
-import csv
 import email
 import hashlib
 import html
@@ -54,8 +53,8 @@ from vinted.tracking import (CARRIERS, TRACKING_DELIVERED, TRACKING_ERROR, TRACK
 from vinted import accounts
 from vinted.mailbox import (auth_problem, imap_configured, imap_connect, imap_folders, imap_hint, mailbox_arg, settings_load, settings_public, settings_save)
 from vinted.autotracking import (AUTO_TRACKING, auto_tracking_config_load, auto_tracking_start, auto_tracking_state_load, ensure_tracking_fresh, tracking_changes)
-from vinted.sales import (LAB_CATEGORIES, STATUS_CANCELLED, STATUS_CONFIRMED, STATUS_PENDING, ingest, label_categories,
-                        label_dt, sale_label_links, sale_statuses)
+from vinted.sales import LAB_CATEGORIES, ingest, label_categories
+from vinted import services
 
 APP_VERSION = "3.0"
 SERVER_PORT = 5173
@@ -94,14 +93,12 @@ def ventes_page():
 @app.get("/api/labels")
 def api_labels():
     db = db_load()
-    labels = label_categories(db)  # déjà triés : catégorie, puis date limite
-    photo_by_group = {s["group"]: s["photo"] for s in db["sales"].values() if s.get("photo")}
+    labels = services.label_rows(db)  # déjà triés : catégorie, puis date limite ; photo par groupe
     groups = {}
     for l in labels:
         g = groups.setdefault(l["group"], {"key": l["group"], "article": l["article"], "labels": [],
-                                           "photo": photo_by_group.get(l["group"])})
+                                           "photo": l.get("photo")})
         g["labels"].append(l)
-        l["photo"] = g["photo"]
     # une entrée par catégorie, même vide : la page affiche toujours les quatre sections
     buckets = {key: {"key": key, "title": title, "hint": hint, "labels": []}
                for key, title, hint in LAB_CATEGORIES}
@@ -121,25 +118,7 @@ def api_labels():
 @app.get("/api/sales")
 def api_sales():
     db = db_load()
-    links = sale_label_links(db)
-    statuses = sale_statuses(db)
-    out = []
-    for s in db["sales"].values():
-        row = dict(s)
-        lab = links.get(s["id"])
-        row["label_id"] = lab["id"] if lab else None
-        row["ship_hours"] = None
-        if lab and s["sold_at"]:
-            ldt = label_dt(lab)
-            if ldt:
-                h = (ldt - datetime.fromisoformat(s["sold_at"])).total_seconds() / 3600
-                row["ship_hours"] = round(h, 1) if h >= 0 else None
-        st = statuses.get(s["id"]) or {}
-        row["status"] = st.get("status", STATUS_PENDING)
-        row["completed_at"] = st.get("completed_at")
-        row["days_since"] = st.get("days_since")
-        out.append(row)
-    out.sort(key=lambda r: r["sold_at"] or "", reverse=True)
+    out = services.sale_rows(db)
     return jsonify({"sales": out, "imap_configured": imap_configured(),
                     "confirm_delay_days": CONFIRM_DELAY_DAYS,
                     "completed_count": len(db["completed"]),
@@ -147,12 +126,7 @@ def api_sales():
 
 
 def num_or_none(v):
-    if v is None or v == "":
-        return None
-    x = float(str(v).replace(",", ".").replace("€", "").strip())
-    if x < 0 or x > 100000:
-        raise ValueError("hors limites")
-    return round(x, 2)
+    return services.parse_amount(v)
 
 
 @app.patch("/api/sales/<sid>")
@@ -189,24 +163,7 @@ def delete_sale(sid):
 
 @app.get("/api/export.csv")
 def export_csv():
-    db = db_load()
-    links = sale_label_links(db)
-    statuses = sale_statuses(db)
-    labels_fr = {STATUS_CONFIRMED: "Finalisée", STATUS_PENDING: "En attente", STATUS_CANCELLED: "Annulée"}
-    buf = io.StringIO()
-    w = csv.writer(buf, delimiter=";")
-    w.writerow(["Date de vente", "Article", "Prix", "Coût d'achat", "Livraison", "Autres frais",
-                "Bénéfice", "Mise en vente", "Bordereau récupéré", "Statut", "Finalisée le", "Note"])
-    fmt = lambda x: "" if x is None else f"{x:.2f}".replace(".", ",")
-    for s in sorted(db["sales"].values(), key=lambda s: s["sold_at"] or ""):
-        costs = sum(s.get(k) or 0 for k in ("cost_purchase", "cost_shipping", "cost_other"))
-        st = statuses.get(s["id"]) or {}
-        w.writerow([(s["sold_at"] or "")[:16].replace("T", " "), s["article"], fmt(s["price"]),
-                    fmt(s["cost_purchase"]), fmt(s["cost_shipping"]), fmt(s["cost_other"]),
-                    fmt(s["price"] - costs), s["listed_at"] or "", "oui" if s["id"] in links else "non",
-                    labels_fr.get(st.get("status"), ""), (st.get("completed_at") or "")[:16].replace("T", " "),
-                    s.get("note") or ""])
-    return Response(("﻿" + buf.getvalue()).encode("utf-8"), mimetype="text/csv",
+    return Response(("\ufeff" + services.sales_csv()).encode("utf-8"), mimetype="text/csv",
                     headers={"Content-Disposition": "attachment; filename=ventes-vinted.csv"})
 
 

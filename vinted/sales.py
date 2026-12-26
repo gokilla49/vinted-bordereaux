@@ -8,6 +8,7 @@ Deux notions distinctes :
 """
 import json
 from datetime import datetime, timedelta
+from email.utils import parsedate_to_datetime
 
 from vinted.accounts import DEFAULT_ID, label_for
 from vinted.parsing import (USER_FIELDS, parse_completed, parse_label, parse_sales)

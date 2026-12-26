@@ -12,6 +12,7 @@
 |---|---|---|
 | Routes web, `main()`, redémarrage | `app.py` (~610 l.) | 25 routes Flask, point d'entrée |
 | Lire un mail, un PDF, un prix, une échéance | `vinted/parsing.py` | fonctions pures, sans état |
+| Données d'affichage partagées web + natif | `vinted/services.py` | `label_rows` (photo), `sale_rows` (statut, `ship_hours`, `label_id`), `sales_csv`, `parse_amount` |
 | Chemins, `.env`, base JSON, réglages | `vinted/storage.py` | `BASE`/`DATA`/`STATIC`, `db_load`/`db_save`, API `get_*`/`put_*` |
 | Boîte mail, connexion IMAP, dossiers | `vinted/mailbox.py` | `imaplib`, lecture seule |
 | Ventes, statuts, catégories | `vinted/sales.py` | `LAB_*`, `STATUS_*`, `label_categories`, `sale_statuses` |
@@ -84,4 +85,6 @@ powershell -NoProfile -File packaging\build.ps1
 - À faire : Release GitHub avec l'installeur, comptes/multi-PC si le projet s'étend.
 - **Migration native (en cours)** : plan détaillé et cases cochées dans `PLAN_NATIF.md`.
   Phase 0 faite : suivi auto réparé (imports `db_load`/`db_save`), preset iCloud, coûts
-  des ventes nullables (`None` = non saisi). L'ancienne UI web reste jusqu'à la phase 6.
+  des ventes nullables (`None` = non saisi). Phase 1 faite : `vinted/services.py` (source
+  unique des lignes bordereaux/ventes, CSV, montants) consommé par `app.py` et le natif ;
+  `label_dt` réparé (`parsedate_to_datetime` manquant). L'ancienne UI web reste jusqu'à la phase 6.
