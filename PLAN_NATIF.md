@@ -46,9 +46,12 @@ Règle : une phase terminée = tests réels + `CONTEXT.md` à jour + commit + pu
   confirmées** (l'ancienne page web incluait à tort les ventes en attente).
 
 ## Phase 4 — Réglages & maintenance
-- [ ] « Tout oublier », état complet des boîtes, liste des dossiers après test, aide mot de passe
-- [ ] « Redémarrer l'application » (processus natif détaché, journal `data/app.log`)
-- [ ] Réglage du suivi automatique (activer, intervalle)
+- [x] « Tout oublier », état complet des boîtes, boîte active, dossiers proposés après test,
+      aide mot de passe, confirmation avant suppression, colonne défilante si petite fenêtre
+- [x] « Redémarrer l'application » (drapeau `vinted_restart` → relance détachée après la
+      fermeture de la boucle Qt, journal `data/app.log`)
+- [x] Réglage du suivi automatique (activer, intervalle) persisté dans `data/settings.json`
+      sans toucher au reste (`autotracking.auto_tracking_config_set`)
 
 ## Phase 5 — Comportement Windows natif
 - [ ] `QSystemTrayIcon` (Ouvrir / Vérifier les suivis / Quitter), croix → zone de notification

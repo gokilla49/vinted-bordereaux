@@ -94,5 +94,7 @@ powershell -NoProfile -File packaging\build.ps1
   Phase 3 faite : page Ventes complète (9 KPI, période/granularité, 5 graphiques QPainter,
   « À savoir », Top 5, tableau éditable + filtres + suppression, export CSV, historique de
   synchro sur l'onglet Ventes). Règle : CA/bénéfice/graphiques = **ventes confirmées
-  uniquement** (l'ancienne page web comptait aussi les ventes en attente). L'ancienne UI web
-  reste jusqu'à la phase 6.
+  uniquement** (l'ancienne page web comptait aussi les ventes en attente). Phase 4 faite :
+  réglages complets (état des boîtes, boîte active, dossiers après test, aide mot de passe,
+  suppression confirmée, « Tout oublier », suivi auto activable/intervalle, « Redémarrer
+  l'application »). L'ancienne UI web reste jusqu'à la phase 6.

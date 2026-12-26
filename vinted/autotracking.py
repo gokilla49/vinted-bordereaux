@@ -49,6 +49,33 @@ def auto_tracking_config_load():
         pass
 
 
+def auto_tracking_config_set(enabled, interval_min):
+    """Enregistre le réglage du suivi auto dans data/settings.json (sans toucher au reste)."""
+    try:
+        saved = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
+    except (ValueError, OSError):
+        saved = {}
+    if not isinstance(saved, dict):
+        saved = {}
+    trk = saved.get("tracking")
+    if not isinstance(trk, dict):
+        trk = {}
+    trk["auto"] = bool(enabled)
+    try:
+        trk["interval_min"] = max(10, min(1440, int(interval_min)))
+    except (TypeError, ValueError):
+        trk["interval_min"] = 60
+    saved["tracking"] = trk
+    AUTO_TRACKING["enabled"] = trk["auto"]
+    AUTO_TRACKING["interval_min"] = trk["interval_min"]
+    try:
+        SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)
+        SETTINGS_FILE.write_text(json.dumps(saved, ensure_ascii=False, indent=2), encoding="utf-8")
+    except OSError:
+        return False
+    return True
+
+
 def tracking_changes(result):
     """Ce qui a bougé au dernier passage : colis nouvellement partis, et autres changements d'état."""
     if not result:

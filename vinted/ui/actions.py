@@ -126,6 +126,40 @@ def merge_pdfs(label_ids):
     return buf.getvalue(), count
 
 
+def launch_new_instance():
+    """Relance l'application dans un nouveau processus détaché (journal dans data/app.log).
+
+    Appelée après la fermeture de la boucle d'événements : l'ancienne instance a libéré ses
+    ressources (instance unique, base) avant que la nouvelle ne démarre.
+    """
+    import os
+    import subprocess
+    import sys
+
+    from vinted.storage import BASE, LOG_FILE
+
+    env = dict(os.environ, PYTHONUNBUFFERED="1")
+    env.pop("VINTED_SMOKE_SECONDS", None)
+    env.pop("VINTED_RESTART_CHILD", None)
+    if getattr(sys, "frozen", False):
+        cmd = [sys.executable]
+    else:
+        cmd = [sys.executable, str(BASE / "app.py")]
+    kwargs = dict(cwd=str(BASE), env=env, stdin=subprocess.DEVNULL, close_fds=True)
+    try:
+        log = open(LOG_FILE, "ab", buffering=0)
+        kwargs.update(stdout=log, stderr=log)
+        if os.name == "nt":
+            kwargs["creationflags"] = (getattr(subprocess, "DETACHED_PROCESS", 0)
+                                       | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+        else:
+            kwargs["start_new_session"] = True
+        proc = subprocess.Popen(cmd, **kwargs)
+    except OSError as e:
+        return False, f"Relance impossible : {e}"
+    return True, f"Nouvelle instance lancée (pid {proc.pid})."
+
+
 def import_eml(paths, account=None):
     """Importe des fichiers .eml déposés (alternative à la synchronisation IMAP)."""
     from vinted.accounts import DEFAULT_ID

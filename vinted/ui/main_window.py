@@ -458,4 +458,12 @@ def run(argv=None):
     if smoke:
         QTimer.singleShot(int(float(smoke) * 1000), app.quit)
 
-    return app.exec()
+    code = app.exec()
+    if app.property("vinted_restart"):
+        # « Redémarrer l'application » : la boucle est terminée, on relance un processus propre
+        from vinted.ui.actions import launch_new_instance
+        ok, message = launch_new_instance()
+        if not ok:
+            print(message, file=sys.stderr)
+            return 1
+    return code
