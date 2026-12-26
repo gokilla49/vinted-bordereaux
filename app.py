@@ -16,7 +16,7 @@ Usage : python app.py
 import argparse
 import sys
 
-APP_VERSION = "3.1"
+APP_VERSION = "3.2"
 
 
 def main(argv=None):

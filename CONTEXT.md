@@ -10,7 +10,7 @@
 ## 2. Carte du code (où toucher pour…)
 | Besoin | Fichier | Contenu |
 |---|---|---|
-| Point d'entrée, version | `app.py` (~30 l.) | `APP_VERSION = "3.1"`, lance `vinted.ui.main_window.run()` |
+| Point d'entrée, version | `app.py` (~30 l.) | `APP_VERSION = "3.2"`, lance `vinted.ui.main_window.run()` |
 | Routes → non : plus de serveur web | — | l'application est 100 % native PySide6 depuis la v3.1 |
 | Lire un mail, un PDF, un prix, une échéance | `vinted/parsing.py` | fonctions pures, sans état |
 | Données d'affichage | `vinted/services.py` | `label_rows` (photo), `sale_rows` (statut, `ship_hours`, `label_id`), `sales_csv`, `parse_amount`, `STATUS_FR` |
@@ -28,7 +28,7 @@
 | Dialogues | `vinted/ui/settings_dialog.py`, `tracking_dialog.py` | réglages (boîtes, suivi auto, redémarrage), suivi d'un colis |
 | Synchro IMAP, actions | `vinted/ui/sync.py`, `actions.py` | `sync_all`, marquer envoyé, suivi, suppression, fusion PDF, import `.eml`, relance |
 | Thème | `vinted/ui/theme.py` | palette « Vinted classique » (teal `#007782`, fond `#f6f7f8`, encre `#15191a`), thème sombre anthracite + teal clair (`#3fb8c4`), feuille de style globale |
-| Empaquetage | `packaging/` | `BordereauxVentes.spec`, `installer.iss` (3.1), `build.ps1` |
+| Empaquetage | `packaging/` | `BordereauxVentes.spec`, `installer.iss` (3.2), `build.ps1` |
 | Ressources | `static/` | `icon.ico`, `icon.png` uniquement |
 
 ## 3. Fonctionnement (l'essentiel)
@@ -81,7 +81,7 @@ $env:VINTED_SMOKE_SECONDS="8"; $env:VINTED_NO_TRAY="1"; .\.venv\Scripts\python.e
 powershell -NoProfile -File packaging\build.ps1
 ```
 - Programme : `dist\BordereauxVentes\BordereauxVentes.exe`
-- Installeur : `packaging\Output\BordereauxVentes-Setup-3.1.exe` (par utilisateur, sans admin)
+- Installeur : `packaging\Output\BordereauxVentes-Setup-3.2.exe` (par utilisateur, sans admin)
 - Dépendances : `pypdf`, `PySide6-Essentials`, `pyinstaller` (voir `requirements.txt`). `.venv/`
   local est ignoré par git ; Inno Setup 7 : `%LOCALAPPDATA%\Programs\Inno Setup 7\ISCC.exe`.
 - Tests jetables : hors dépôt (dossier temporaire), avec `VINTED_DATA` pointant vers un dossier
@@ -100,7 +100,7 @@ powershell -NoProfile -File packaging\build.ps1
 - Le dossier de travail NAS peut être lent : les builds (`dist/`, `build/`) restent hors git.
 
 ## 6. État
-- **v3.1 : application 100 % native, plan complet (phases 0 à 7, voir `PLAN_NATIF.md`)** —
+- **v3.2 : application 100 % native, plan complet (phases 0 à 7, voir `PLAN_NATIF.md`), palette Vinted classique** —
   l'ancienne interface web (Flask, HTML/JS, pywebview, pystray) et `vinted/desktop.py` ont été
   supprimés après parité complète.
 - Fait : réglages complets (boîtes multiples, suivi auto, redémarrage), page Ventes complète
@@ -113,9 +113,9 @@ powershell -NoProfile -File packaging\build.ps1
 - Corrections notables : imports manquants réparés dans `autotracking.py` (`db_load`/`db_save`)
   et `sales.py` (`parsedate_to_datetime`), preset iCloud, coûts nullables, résumé de synchro
   qui n'est plus écrasé par la barre d'état.
-- **Release GitHub v3.1 publiée** (26/12/2026, « Latest ») :
-  https://github.com/gokilla49/vinted-bordereaux/releases/tag/v3.1 — asset
-  `BordereauxVentes-Setup-3.1.exe` (56 366 189 octets, SHA-256
-  `438BB69B601488BD5918A8CCB3BADF36BAB19B4CED543B7352E56D34C18FC312`), tag `v3.1` sur le commit
-  `4038b2f`. Seule chose à refaire pour une prochaine version : `build.ps1` puis
+- **Release GitHub v3.1** (26/12/2026) : https://github.com/gokilla49/vinted-bordereaux/releases/tag/v3.1
+  — installeur `BordereauxVentes-Setup-3.1.exe` (look d'avant la palette Vinted).
+- **Release GitHub v3.2 publiée** (26/12/2026, « Latest ») : palette « Vinted classique » + thème
+  sombre assorti — voir la section release pour l'URL, la taille et le SHA-256.
+  Pour une prochaine version : `build.ps1` puis
   `gh release create vX.Y <setup.exe>#<setup.exe> --target <commit> --notes-file ... --latest`.
