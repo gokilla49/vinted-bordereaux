@@ -369,6 +369,69 @@ def test_settings_dialog_auto_sync_and_tracking(ui_app):
     dlg.close()
 
 
+def test_settings_dialog_responsive_cards(ui_app):
+    from PySide6.QtWidgets import QBoxLayout
+
+    import vinted.ui.settings_dialog as sd
+
+    db = storage.db_load()
+    accounts.upsert_account(db, {"label": "Vinted A", "host": "mail.infomaniak.com", "port": 993,
+                                 "user": "a@b.fr", "password": "secret", "folder": "INBOX",
+                                 "days": 90, "active": True})
+    accounts.upsert_account(db, {"label": "Vinted B", "host": "imap.gmail.com", "port": 993,
+                                 "user": "b@gmail.com", "password": "secret2", "folder": "INBOX",
+                                 "days": 30, "active": False})
+    storage.db_save(db)
+
+    dlg = sd.SettingsDialog()
+    dlg.show()
+    ui_app.processEvents()
+    assert dlg._narrow is False
+    assert dlg.root.direction() == QBoxLayout.Direction.LeftToRight
+    assert dlg.liste.count() == 2 and "Vinted A" in dlg.liste.item(0).text()
+    assert not dlg.intro.isHidden()
+
+    # fenêtre étroite : liste des boîtes au-dessus, formulaire en dessous
+    dlg.resize(700, 760)
+    ui_app.processEvents()
+    assert dlg._narrow is True
+    assert dlg.root.direction() == QBoxLayout.Direction.TopToBottom
+    assert dlg.liste.maximumHeight() == 170
+    assert dlg.intro.isHidden()
+
+    dlg.resize(960, 820)
+    ui_app.processEvents()
+    assert dlg._narrow is False and dlg.root.direction() == QBoxLayout.Direction.LeftToRight
+    dlg.close()
+
+
+def test_toast_and_page_fade(ui_app):
+    db = storage.db_load()
+    add_account(db)
+    storage.db_save(db)
+
+    import vinted.ui.main_window as mw
+
+    win = mw.MainWindow()
+    win.show()
+    ui_app.processEvents()
+    win.show_toast("Bordereau marqué envoyé.", tone="ok", icon="check")
+    assert win.toast.text() == "Bordereau marqué envoyé."
+    assert not win.toast.isHidden()
+    # un message trop long est tronqué proprement
+    win.show_toast("x" * 200, tone="info", icon="inbox")
+    assert win.toast.text().endswith("…") and len(win.toast.text()) <= 110
+
+    # fondu à l'arrivée sur une autre page, puis effet retiré (aucun surcoût)
+    win._show_page(1)
+    assert win.stack.currentIndex() == 1 and win.page_title.text() == "Ventes & bénéfices"
+    assert win._page_effect is not None
+    assert wait_until(ui_app, lambda: win._page_effect is None, timeout=2.0)
+    assert win.stack.graphicsEffect() is None
+    win._force_quit = True
+    win.close()
+
+
 def test_tracking_dialog_mondial_relay(ui_app):
     now = datetime.now()
     db = storage.db_load()

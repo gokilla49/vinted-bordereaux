@@ -1,15 +1,14 @@
 """Réglages natifs : boîtes mail (plusieurs), test de connexion, suivi auto, maintenance.
 
-Remplace la modale web « Réglages ». Lit et écrit directement la base et les fichiers de
-secrets ; aucun mot de passe ne transite par un serveur. Parité : état complet des boîtes,
-dossiers proposés après le test, boîte active, « Tout oublier », aide mot de passe,
-suivi automatique, redémarrage de l'application.
+Présentation en cartes ; sous 800 px de large, la liste des boîtes passe au-dessus du
+formulaire (une seule colonne). Lit et écrit directement la base et les secrets.
 """
-from PySide6.QtCore import Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtCore import QSize, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QFormLayout, QFrame,
-                               QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
-                               QMessageBox, QPushButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QBoxLayout, QCheckBox, QComboBox, QDialog, QFormLayout,
+                               QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
+                               QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSpinBox,
+                               QVBoxLayout, QWidget)
 
 from vinted import accounts, autosync, autotracking
 from vinted.mailbox import imap_connect, imap_folders, imap_hint
@@ -68,57 +67,73 @@ class SettingsDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Réglages")
-        self.setMinimumSize(820, 560)
-        self.resize(940, 800)
+        self.setMinimumSize(600, 520)
+        self.resize(980, 830)
         self.colors = theme.palette()
+        c = self.colors
         self.editing = None
         self.accounts = []
         self._worker = None
         self._loading_track = True
+        self._narrow = None
 
-        lay = QHBoxLayout(self)
-        lay.setContentsMargins(18, 16, 18, 16)
-        lay.setSpacing(16)
+        self.root = QBoxLayout(QBoxLayout.Direction.LeftToRight, self)
+        self.root.setContentsMargins(18, 16, 18, 16)
+        self.root.setSpacing(16)
 
-        # ----- colonne gauche : liste des boîtes -----
-        left = QVBoxLayout()
-        left.setSpacing(8)
-        titre = QLabel("Boîtes mail")
-        titre.setStyleSheet("font-weight: 600; font-size: 15px;")
-        left.addWidget(titre)
-        intro = QLabel("Connexion IMAP en lecture seule : tes mails ne sont pas marqués comme lus. "
-                       "Plusieurs boîtes coexistent dans la même liste, chacune avec sa boîte d'origine.")
-        intro.setObjectName("muted")
-        intro.setWordWrap(True)
-        left.addWidget(intro)
+        # ----- colonne gauche : liste des boîtes (cartes) -----
+        self.left_widget = QWidget()
+        left = QVBoxLayout(self.left_widget)
+        left.setContentsMargins(0, 0, 0, 0)
+        left.setSpacing(10)
+        self.left_lay = left
+        left.addWidget(self._section_title("Boîtes mail", "inbox"))
+        self.intro = QLabel("Connexion IMAP en lecture seule : tes mails ne sont pas marqués comme lus. "
+                            "Plusieurs boîtes coexistent dans la même liste, chacune avec sa boîte d'origine.")
+        self.intro.setObjectName("muted")
+        self.intro.setWordWrap(True)
+        self.intro.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        left.addWidget(self.intro)
         self.liste = QListWidget()
+        self.liste.setObjectName("accountList")
+        self.liste.setSpacing(5)
         self.liste.currentRowChanged.connect(self._on_select)
         left.addWidget(self.liste, 1)
+        left_btns = QHBoxLayout()
+        left_btns.setSpacing(8)
         add_btn = QPushButton("+ Ajouter une boîte")
+        add_btn.setIcon(theme.icon("plus", c["text"], 15))
         add_btn.clicked.connect(self.new_account)
-        left.addWidget(add_btn)
+        left_btns.addWidget(add_btn, 1)
         self.forget_btn = QPushButton("Tout oublier")
+        self.forget_btn.setIcon(theme.icon("trash", c["text"], 15))
         self.forget_btn.setToolTip("Supprimer toutes les boîtes mail enregistrées (adresses et mots de passe)")
         self.forget_btn.clicked.connect(self.forget_all)
-        left.addWidget(self.forget_btn)
-        lay.addLayout(left, 1)
+        left_btns.addWidget(self.forget_btn, 1)
+        left.addLayout(left_btns)
+        self.root.addWidget(self.left_widget, 1)
 
-        # ----- colonne droite : formulaire (défilant si la fenêtre est petite) -----
+        # ----- colonne droite : formulaire en cartes (défilant) -----
         right_scroll = QScrollArea()
         right_scroll.setWidgetResizable(True)
         right_scroll.setFrameShape(QFrame.Shape.NoFrame)
         right_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         right = QWidget()
         right_scroll.setWidget(right)
+        self.right_scroll = right_scroll
         form_lay = QVBoxLayout(right)
-        form_lay.setContentsMargins(0, 0, 10, 0)
-        form_lay.setSpacing(10)
+        form_lay.setContentsMargins(0, 0, 12, 0)
+        form_lay.setSpacing(12)
+
+        # --- carte 1 : boîte mail ---
+        card, cl = self._card()
         self.form_title = QLabel("Nouvelle boîte")
-        self.form_title.setStyleSheet("font-weight: 600; font-size: 15px;")
-        form_lay.addWidget(self.form_title)
+        self.form_title.setStyleSheet("font-weight: 700; font-size: 15px; background: transparent;")
+        cl.addWidget(self.form_title)
 
         form = QFormLayout()
-        form.setSpacing(8)
+        form.setSpacing(9)
+        form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         self.label = QLineEdit()
         self.label.setPlaceholderText("Vinted A")
         self.preset = QComboBox()
@@ -153,42 +168,43 @@ class SettingsDialog(QDialog):
         form.addRow("Dossier", self.folder)
         form.addRow("Historique", self.days)
         form.addRow("", self.active)
-        form_lay.addLayout(form)
+        cl.addLayout(form)
 
         self.help = QLabel(PASSWORD_HELP)
         self.help.setObjectName("muted")
         self.help.setWordWrap(True)
         self.help.setTextFormat(Qt.TextFormat.RichText)
-        form_lay.addWidget(self.help)
+        self.help.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        cl.addWidget(self.help)
 
         self.message = QLabel("")
         self.message.setWordWrap(True)
         self.message.setObjectName("muted")
-        form_lay.addWidget(self.message)
+        self.message.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        cl.addWidget(self.message)
 
         buttons = QHBoxLayout()
         buttons.setSpacing(8)
         self.test_btn = QPushButton("Tester la connexion")
+        self.test_btn.setIcon(theme.icon("refresh", c["text"], 15))
         self.test_btn.clicked.connect(self.test)
         self.save_btn = QPushButton("Enregistrer")
+        self.save_btn.setIcon(theme.icon("check", c["accent_ink"], 15))
         self.save_btn.setObjectName("primary")
         self.save_btn.clicked.connect(self.save)
         self.delete_btn = QPushButton("Supprimer")
+        self.delete_btn.setIcon(theme.icon("trash", c["text"], 15))
         self.delete_btn.clicked.connect(self.delete)
         buttons.addWidget(self.test_btn)
         buttons.addStretch(1)
         buttons.addWidget(self.delete_btn)
         buttons.addWidget(self.save_btn)
-        form_lay.addLayout(buttons)
+        cl.addLayout(buttons)
+        form_lay.addWidget(card)
 
-        # ----- suivi automatique des colis -----
-        sep = QFrame()
-        sep.setFrameShape(QFrame.Shape.HLine)
-        sep.setStyleSheet("color: %s;" % self.colors["line"])
-        form_lay.addWidget(sep)
-        track_title = QLabel("Suivi automatique des colis")
-        track_title.setStyleSheet("font-weight: 600; font-size: 14px;")
-        form_lay.addWidget(track_title)
+        # --- carte 2 : suivi automatique des colis ---
+        card, cl = self._card()
+        cl.addWidget(self._section_title("Suivi automatique des colis", "truck", 14))
         track_row = QHBoxLayout()
         track_row.setSpacing(8)
         self.track_auto = QCheckBox("Vérifier les suivis automatiquement")
@@ -202,21 +218,22 @@ class SettingsDialog(QDialog):
         self.track_interval.setSingleStep(5)
         track_row.addWidget(self.track_interval)
         track_row.addStretch(1)
-        form_lay.addLayout(track_row)
+        cl.addLayout(track_row)
         track_hint = QLabel("Au démarrage puis à cet intervalle, l'appli interroge les transporteurs "
                             "sans navigateur ouvert (Colissimo, Chronopost, Vinted Go ; Mondial Relay "
                             "n'expose pas de suivi public).")
         track_hint.setObjectName("muted")
         track_hint.setWordWrap(True)
-        form_lay.addWidget(track_hint)
+        track_hint.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        cl.addWidget(track_hint)
+        form_lay.addWidget(card)
 
-        # ----- synchronisation automatique des boîtes mail -----
-        sync_title = QLabel("Synchronisation automatique des boîtes mail")
-        sync_title.setStyleSheet("font-weight: 600; font-size: 14px;")
-        form_lay.addWidget(sync_title)
+        # --- carte 3 : synchronisation automatique des boîtes mail ---
+        card, cl = self._card()
+        cl.addWidget(self._section_title("Synchronisation automatique des boîtes mail", "refresh", 14))
         sync_row = QHBoxLayout()
         sync_row.setSpacing(8)
-        self.sync_auto = QCheckBox("Synchroniser les boîtes mail automatiquement")
+        self.sync_auto = QCheckBox("Activer la synchronisation automatique")
         sync_row.addWidget(self.sync_auto)
         sync_row.addSpacing(12)
         sync_row.addWidget(QLabel("toutes les"))
@@ -227,34 +244,43 @@ class SettingsDialog(QDialog):
         self.sync_interval.setSingleStep(15)
         sync_row.addWidget(self.sync_interval)
         sync_row.addStretch(1)
-        form_lay.addLayout(sync_row)
+        cl.addLayout(sync_row)
         sync_hint = QLabel("Au démarrage puis à cet intervalle, lit toutes les boîtes actives (IMAP, "
                            "lecture seule) en arrière-plan et annonce les nouveaux bordereaux et ventes.")
         sync_hint.setObjectName("muted")
         sync_hint.setWordWrap(True)
-        form_lay.addWidget(sync_hint)
+        sync_hint.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        cl.addWidget(sync_hint)
+        form_lay.addWidget(card)
 
-        # ----- maintenance -----
-        sep2 = QFrame()
-        sep2.setFrameShape(QFrame.Shape.HLine)
-        sep2.setStyleSheet("color: %s;" % self.colors["line"])
-        form_lay.addWidget(sep2)
+        # --- carte 4 : maintenance ---
+        card, cl = self._card()
+        cl.addWidget(self._section_title("Maintenance", "settings", 14))
         maint = QHBoxLayout()
         maint.setSpacing(8)
         open_data = QPushButton("Ouvrir le dossier de données")
+        open_data.setIcon(theme.icon("external", c["text"], 15))
         open_data.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(DATA))))
         self.restart_btn = QPushButton("Redémarrer l'application")
+        self.restart_btn.setIcon(theme.icon("refresh", c["text"], 15))
         self.restart_btn.setToolTip("Relance l'application (utile après une mise à jour ou si elle ne répond plus)")
         self.restart_btn.clicked.connect(self.restart)
-        close_btn = QPushButton("Fermer")
-        close_btn.clicked.connect(self.accept)
         maint.addWidget(open_data)
         maint.addWidget(self.restart_btn)
         maint.addStretch(1)
-        maint.addWidget(close_btn)
-        form_lay.addLayout(maint)
+        cl.addLayout(maint)
+        form_lay.addWidget(card)
+        form_lay.addStretch(1)
 
-        lay.addWidget(right_scroll, 2)
+        foot = QHBoxLayout()
+        foot.addStretch(1)
+        close_btn = QPushButton("Fermer")
+        close_btn.setIcon(theme.icon("close", c["text"], 15))
+        close_btn.clicked.connect(self.accept)
+        foot.addWidget(close_btn)
+        form_lay.addLayout(foot)
+
+        self.root.addWidget(right_scroll, 2)
 
         self.reload()
         self._load_tracking()
@@ -262,8 +288,83 @@ class SettingsDialog(QDialog):
         self.track_interval.valueChanged.connect(self._on_track_changed)
         self.sync_auto.toggled.connect(self._on_sync_changed)
         self.sync_interval.valueChanged.connect(self._on_sync_changed)
+        self._apply_responsive()
+
+    # ---------- construction ----------
+    def _section_title(self, text, icon_name=None, size=15):
+        box = QWidget()
+        box.setStyleSheet("background: transparent;")
+        lay = QHBoxLayout(box)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(8)
+        if icon_name:
+            ic = QLabel()
+            ic.setFixedSize(size + 3, size + 3)
+            ic.setPixmap(theme.icon_pixmap(icon_name, self.colors["accent"], size))
+            ic.setStyleSheet("background: transparent;")
+            lay.addWidget(ic)
+        lab = QLabel(text)
+        lab.setStyleSheet(f"font-size: {size}px; font-weight: 700; background: transparent;")
+        lay.addWidget(lab, 1)
+        return box
+
+    def _card(self):
+        box = QFrame()
+        box.setObjectName("card")
+        lay = QVBoxLayout(box)
+        lay.setContentsMargins(16, 14, 16, 14)
+        lay.setSpacing(9)
+        return box, lay
+
+    # ---------- responsive ----------
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._apply_responsive(event.size().width())
+
+    def _apply_responsive(self, width=None):
+        width = self.width() if width is None else width
+        narrow = width < 800
+        if self._narrow == narrow:
+            return
+        self._narrow = narrow
+        self.root.setDirection(QBoxLayout.Direction.TopToBottom if narrow
+                               else QBoxLayout.Direction.LeftToRight)
+        self.root.setStretch(0, 0)
+        self.root.setStretch(1, 1)
+        self.left_widget.setMinimumWidth(0 if narrow else 360)
+        self.left_widget.setMaximumWidth(16777215 if narrow else 360)
+        self.left_lay.setStretchFactor(self.liste, 0 if narrow else 1)
+        self.liste.setMaximumHeight(170 if narrow else 16777215)
+        self.liste.setMinimumHeight(104 if narrow else 0)
+        self.intro.setVisible(not narrow)
 
     # ---------- liste ----------
+    def _dot(self, acc):
+        c = self.colors
+        if not acc.get("active", True):
+            color = c["cancel"]
+        elif acc.get("last_error"):
+            color = c["bad"]
+        elif acc.get("last_sync"):
+            color = c["ok"]
+        else:
+            color = c["highlight"]
+        return theme.icon_pixmap("check", color, 18) if False else self._plain_dot(color)
+
+    def _plain_dot(self, color):
+        from PySide6.QtGui import QColor, QPainter, QPixmap
+
+        pix = QPixmap(20, 20)
+        pix.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pix)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(color))
+        painter.drawEllipse(5, 5, 10, 10)
+        painter.end()
+        pix.setDevicePixelRatio(2.0)
+        return pix
+
     def reload(self):
         db = db_load()
         accounts.ensure_default_account(db)
@@ -275,7 +376,12 @@ class SettingsDialog(QDialog):
             etat = _state_text(acc)
             off = "" if acc.get("active", True) else " (désactivée)"
             label = f"{acc.get('label') or acc.get('user')}{off}\n{acc.get('user', '')} · {etat}"
-            self.liste.addItem(QListWidgetItem(label))
+            item = QListWidgetItem(label)
+            item.setIcon(self._plain_dot(
+                self.colors["cancel"] if not acc.get("active", True)
+                else self.colors["bad"] if acc.get("last_error")
+                else self.colors["ok"] if acc.get("last_sync") else self.colors["highlight"]))
+            self.liste.addItem(item)
         self.liste.blockSignals(False)
         self.forget_btn.setEnabled(bool(self.accounts))
         if self.accounts and self.liste.currentRow() < 0:
@@ -332,7 +438,7 @@ class SettingsDialog(QDialog):
         if host:
             self.host.setText(host)
 
-    # ---------- suivi automatique ----------
+    # ---------- suivi automatique / synchro automatique ----------
     def _load_tracking(self):
         autotracking.auto_tracking_config_load()
         self.track_auto.setChecked(bool(autotracking.AUTO_TRACKING["enabled"]))
@@ -405,6 +511,7 @@ class SettingsDialog(QDialog):
             self.message.setText("Renseigne l'adresse et le mot de passe pour tester.")
             return
         self.test_btn.setEnabled(False)
+        self.test_btn.setText("Connexion…")
         self.message.setText("Connexion au serveur…")
         self._worker = _TestWorker(cfg)
         self._worker.done.connect(self._on_tested)
@@ -412,6 +519,7 @@ class SettingsDialog(QDialog):
 
     def _on_tested(self, ok, message, dossiers):
         self.test_btn.setEnabled(True)
+        self.test_btn.setText("Tester la connexion")
         if ok and dossiers:
             current = self.folder.currentText().strip() or "INBOX"
             self.folder.blockSignals(True)
@@ -436,7 +544,7 @@ class SettingsDialog(QDialog):
         target = acc["id"]
         self.editing = target
         self.reload()
-        self._select_by_id(target)  # reload a pu sélectionner la première boîte : on revient sur celle-ci
+        self._select_by_id(target)
         self.message.setText("Boîte enregistrée. Elle sera synchronisée avec les autres.")
 
     def _select_by_id(self, account_id):

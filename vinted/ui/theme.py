@@ -511,6 +511,17 @@ def stylesheet(c):
     QListWidget::item {{ border: 0; padding: 7px 9px; border-radius: 8px; margin: 1px 2px; }}
     QListWidget::item:hover {{ background: {c['line_soft']}; }}
     QListWidget::item:selected {{ background: {soft}; color: {c['text']}; }}
+    QListWidget#accountList {{ background: transparent; }}
+    QListWidget#accountList::item {{
+        background: {c['card']}; border: 1px solid {c['line']}; border-radius: 10px;
+        padding: 7px 10px; margin: 3px 0;
+    }}
+    QListWidget#accountList::item:hover {{ border-color: {accent}; background: {c['card']}; }}
+    QListWidget#accountList::item:selected {{ background: {soft}; border: 1px solid {accent}; color: {c['text']}; }}
+    QPlainTextEdit#events {{
+        background: {c['bg']}; border: 1px solid {c['line_soft']}; border-radius: 8px;
+        padding: 8px; color: {c['text']};
+    }}
     QTreeWidget::item {{ border: 0; padding: 0; }}
     QTreeWidget::item:selected {{ background: {soft}; color: {c['text']}; }}
 

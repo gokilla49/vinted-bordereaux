@@ -30,7 +30,7 @@
 | Page Ventes & bénéfices | `vinted/ui/sales_page.py` | KPI, période/granularité (FlowLayout), tableau éditable, filtres, « À savoir », export CSV ; responsive : KPI 5/3/2 colonnes, graphiques et insights 2→1 colonne, colonnes secondaires masquées < 780 px |
 | Graphiques natifs | `vinted/ui/charts.py` | `BarChart`, `LineChart`, `DonutChart` (QPainter) |
 | Vignettes photos | `vinted/ui/photos.py` | `PhotoCache` (réseau asynchrone + cache `data/photos/`), `Thumb`, `rounded_pixmap` ; le délégué de la liste et la page Ventes dessinent via le cache |
-| Dialogues | `vinted/ui/settings_dialog.py`, `tracking_dialog.py` | réglages (boîtes, suivi auto, synchro auto des mails, redémarrage), suivi d'un colis (« Copier », « Ouvrir + marquer envoyé » pour les transporteurs sans suivi public) |
+| Dialogues | `vinted/ui/settings_dialog.py`, `tracking_dialog.py`, `toast.py` | réglages en cartes (boîte mail, suivi auto, synchro auto, maintenance) + liste des boîtes en cartes, 1 colonne < 800 px ; suivi d'un colis en cartes à icônes (« Copier », « Ouvrir + marquer envoyé ») ; toast flottant de confirmation |
 | Synchro IMAP, actions | `vinted/ui/sync.py`, `actions.py` | `sync_all`, marquer envoyé, suivi, suppression, fusion PDF, import `.eml`, relance |
 | Thème | `vinted/ui/theme.py` | palette « Vinted classique » (teal `#007782`, fond `#f6f7f8`, encre `#15191a`), thème sombre anthracite + teal clair (`#3fb8c4`), feuille de style globale ; boutons, listes déroulantes, compteurs, cases à cocher et champs modernisés (survol/appui/focus, icônes chevrons + coche générées en PNG dans `data/cache/icones/`) |
 | Empaquetage | `packaging/` | `BordereauxVentes.spec`, `installer.iss` (3.4), `build.ps1` |
@@ -147,8 +147,10 @@ powershell -NoProfile -File packaging\build.ps1
   `#0e2226`, police 11 pt, sidebar éclaircie, placeholders colorés). Phase D faite : page
   Ventes responsive (KPI 5/3/2 colonnes, graphiques et insights 2→1 colonne, outils en
   FlowLayout, colonnes secondaires du tableau masquées < 780 px, pastilles d'icônes KPI,
-  bandeau ambre avec icône). Reste phase E (dialogues + micro-interactions) et F
-  (recette/release v3.5).
+  bandeau ambre avec icône). Phase E faite : Réglages en cartes + 1 colonne < 800 px, Suivi
+  du colis en cartes à icônes, toasts de confirmation (`toast.py`), fondu entre pages
+  (`MainWindow._fade_stack`). Reste phase F (recette multi-largeurs/DPI, docs, build,
+  release v3.5).
 - **v3.4 : contrôles modernisés** — boutons (arrondis, survol/appui/focus, primaires avec
   variantes clair/sombre), listes déroulantes et compteurs avec chevrons dessinés et popup
   stylée, cases à cocher personnalisées (QSS + délégué de la liste des bordereaux), champs

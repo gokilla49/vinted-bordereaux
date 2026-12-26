@@ -13,14 +13,14 @@ import threading
 import time
 from datetime import datetime
 
-from PySide6.QtCore import (QCoreApplication, QLockFile, QSettings, QSize, Qt, QThread, QTimer,
-                            QUrl, Signal)
+from PySide6.QtCore import (QAbstractAnimation, QCoreApplication, QEasingCurve, QLockFile,
+                            QPropertyAnimation, QSettings, QSize, Qt, QThread, QTimer, QUrl, Signal)
 from PySide6.QtGui import (QColor, QDesktopServices, QIcon, QKeySequence, QPainter, QPixmap,
                            QShortcut)
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
-from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel,
-                               QLineEdit, QMainWindow, QMenu, QPushButton, QStackedWidget,
-                               QStatusBar, QSystemTrayIcon, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QFrame, QGraphicsOpacityEffect,
+                               QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMenu, QPushButton,
+                               QStackedWidget, QStatusBar, QSystemTrayIcon, QVBoxLayout, QWidget)
 
 from vinted import (APP_VERSION, accounts, autosync, autotracking, sales, services, tracking,
                     updates)
@@ -34,6 +34,7 @@ from vinted.ui.sales_page import SalesPage
 from vinted.ui.settings_dialog import SettingsDialog
 from vinted.ui.sidebar import Sidebar
 from vinted.ui.sync import sync_all
+from vinted.ui.toast import Toast
 
 APP_TITLE = "Bordereaux & Ventes"
 
@@ -221,6 +222,7 @@ class MainWindow(QMainWindow):
         self.view.on_changed = self.refresh
         self.view.on_selection = self._update_merge
         self.view.on_merge = self._merge_ids
+        self.view.on_toast = self.show_toast
 
         self.toolbar = self._toolbar()
         body_lay.addWidget(self.toolbar)
@@ -242,6 +244,9 @@ class MainWindow(QMainWindow):
             f"QStatusBar {{ background: transparent; color: {self.colors['muted']}; border: 0; }}")
         right_lay.addWidget(self.status)
         outer.addWidget(right, 1)
+        self.toast = Toast(self)  # notification flottante en bas de la fenêtre
+        self._page_effect = None
+        self._page_anim = None
         self._show_page(0)  # page active dès le démarrage
         self.refresh()
         self._load_settings()
@@ -434,6 +439,7 @@ class MainWindow(QMainWindow):
         self.update_banner.setVisible(False)
 
     def _show_page(self, index):
+        changed = self.stack.currentIndex() != index
         self.stack.setCurrentIndex(index)
         self.sidebar.set_page(index)
         if index == 0:
@@ -447,6 +453,32 @@ class MainWindow(QMainWindow):
         self.sync_days.setVisible(index == 1)
         if index == 1:
             self.sales_page.reload()
+        if changed:
+            self._fade_stack()
+
+    def _fade_stack(self):
+        """Léger fondu à l'arrivée sur une page (l'effet est retiré ensuite : zéro surcoût)."""
+        effect = QGraphicsOpacityEffect(self.stack)
+        self.stack.setGraphicsEffect(effect)
+        self._page_effect = effect
+        anim = QPropertyAnimation(effect, b"opacity", self)
+        anim.setDuration(170)
+        anim.setStartValue(0.45)
+        anim.setEndValue(1.0)
+        anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+
+        def _done():
+            if self._page_effect is effect:
+                self.stack.setGraphicsEffect(None)
+                self._page_effect = None
+
+        anim.finished.connect(_done)
+        self._page_anim = anim
+        anim.start(QAbstractAnimation.DeletionPolicy.DeleteWhenStopped)
+
+    def show_toast(self, message, tone="ok", icon="check"):
+        """Affiche une petite confirmation flottante (bas de fenêtre)."""
+        self.toast.show_message(message, tone=tone, icon=icon)
 
     # ---------- responsive ----------
     BREAK_NARROW = 1080   # barre latérale en icônes + actions secondaires dans le menu ⋯
@@ -475,6 +507,8 @@ class MainWindow(QMainWindow):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self._apply_responsive(event.size().width())
+        if getattr(self, "toast", None) is not None:
+            self.toast._reposition()
 
     def _on_category(self, key):
         """Filtre la liste des bordereaux sur la catégorie cliquée ("" = toutes)."""
@@ -617,6 +651,7 @@ class MainWindow(QMainWindow):
             # rien de nouveau : silencieux (pas de notification inutile)
         else:
             self.status.showMessage(message, 15000)
+            self.show_toast(message, tone="ok" if result.get("ok") else "warn", icon="refresh")
 
     def _update_merge(self, count):
         self.merge_btn.setText(f"Fusionner ({count})" if count else "Fusionner")
@@ -644,7 +679,9 @@ class MainWindow(QMainWindow):
         out = Path(tempfile.gettempdir()) / "bordereaux-fusionnes.pdf"
         out.write_bytes(data)
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(out)))
-        self.status.showMessage(f"{count} bordereau(x) fusionné(s).")
+        message = f"{count} bordereau(x) fusionné(s)."
+        self.status.showMessage(message)
+        self.show_toast(message, tone="ok", icon="layers")
 
     # ---------- vérification globale des suivis ----------
     def check_tracking(self):
@@ -668,9 +705,11 @@ class MainWindow(QMainWindow):
         errors = summary.get("errors") or []
         if errors:
             parts.append(f"{len(errors)} indisponible(s)")
-        self.status.showMessage(", ".join(parts) + ".")
+        message = ", ".join(parts) + "."
+        self.status.showMessage(message)
         self.refresh()
         self._reload_sales_if_visible()
+        self.show_toast(message, tone="info", icon="shield-check")
 
     # ---------- import .eml ----------
     def _import_eml(self):
@@ -683,7 +722,9 @@ class MainWindow(QMainWindow):
         ok, message = actions_import(paths)
         self.refresh()
         self._reload_sales_if_visible()
-        self.status.showMessage(message if ok else "Import impossible.", 15000)
+        message = message if ok else "Import impossible."
+        self.status.showMessage(message, 15000)
+        self.show_toast(message, tone="ok" if ok else "error", icon="inbox")
 
     # ---------- préférences (tri, vue compacte, géométrie) ----------
     def _load_settings(self):
@@ -800,6 +841,7 @@ class MainWindow(QMainWindow):
         self.refresh()  # remet la barre d'état à jour : on annonce donc après
         self._reload_sales_if_visible()
         self.status.showMessage(message, 15000)
+        self.show_toast(message, tone="info", icon="truck")
         if self._tray is not None:
             try:
                 self._tray.showMessage(APP_TITLE, message, QSystemTrayIcon.MessageIcon.Information, 8000)

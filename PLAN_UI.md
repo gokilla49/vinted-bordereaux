@@ -82,9 +82,24 @@ avec `demo-vinted-data` (hors dépôt), puis validation visuelle avant la phase 
       2/1 graphiques, 2/1 insights, masquage des colonnes à 800 px et retour large — 25 tests.
 
 ## Phase E — Dialogues & micro-interactions
-- [ ] Réglages : 1 colonne en étroit, liste des boîtes en cartes, scroll, hiérarchie.
-- [ ] Suivi : boutons avec icônes, présentation en cartes, responsive.
-- [ ] Toasts (bas de fenêtre) pour les actions, transition fondu entre onglets.
+- [x] Réglages : formulaire en cartes (Boîte mail, Suivi automatique, Synchronisation
+      automatique, Maintenance) avec titres à icônes ; liste des boîtes en cartes (point d'état
+      coloré, bordure accent à la sélection) ; boutons à icônes ; **1 colonne sous 800 px**
+      (liste au-dessus, formulaire dessous, intro masquée, liste limitée à 170 px) ;
+      `setDirection` du QBoxLayout + largeur de colonne gauche 360 px en large.
+- [x] Suivi du colis : carte « N° de suivi / Transporteur » (libellés alignés, bouton Copier à
+      icône), carte « État du colis » à icône (état en texte riche + événements dans un encadré
+      doux), boutons à icônes sur 2 rangées (Vérifier / Ouvrir + marquer envoyé / Page du
+      transporteur puis Marquer envoyé / Enregistrer / Fermer), min 600 px.
+- [x] **Toasts** (`vinted/ui/toast.py`) : notification flottante en bas à droite (teal pour
+      succès, carte pour info, ambre/rouge pour alerte/erreur), fondu entrée/sortie, texte
+      tronqué au-delà de 110 caractères, au-dessus de la barre d'état. Branchés sur : marquer
+      envoyé / annuler, suppression de bordereau, fusion PDF, import `.eml`, vérification des
+      suivis, synchro manuelle, annonce du suivi automatique.
+- [x] **Fondu** léger (170 ms, opacité 0,45 → 1) au changement de page ; l'effet
+      `QGraphicsOpacityEffect` est retiré dès la fin de l'animation (aucun surcoût).
+- [x] Tests ajoutés (`test_settings_dialog_responsive_cards`, `test_toast_and_page_fade`) —
+      27 tests au total.
 
 ## Phase F — Recette & livraison
 - [ ] Vérification clair/sombre, 1440/1100/860/760 px, DPI 100/125/150 %.

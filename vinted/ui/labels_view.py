@@ -710,6 +710,7 @@ class LabelsView(QListView):
         self.on_changed = None          # callback fourni par MainWindow
         self.on_selection = None        # callback (nombre sélectionné)
         self.on_merge = None            # callback (liste d'ids) pour fusionner un groupe
+        self.on_toast = None            # callback (message, tone, icon) pour les toasts
         self.imap_configured = False    # au moins une boîte mail utilisable
         self._now = datetime.now()
         self._multi_account = False
@@ -864,15 +865,22 @@ class LabelsView(QListView):
                 self.notify_changed()
         elif action == "sent":
             if row.get("manual_sent_at"):
-                actions.unmark_sent(row["id"])
+                ok, message = actions.unmark_sent(row["id"])
+                self._toast(message if ok else "Action impossible", tone="info", icon="close")
             else:
-                actions.mark_sent(row["id"])
+                ok, message = actions.mark_sent(row["id"])
+                self._toast(message if ok else "Action impossible", tone="ok", icon="check")
             self.notify_changed()
         elif action == "delete":
-            ok, _ = actions.delete_label(row["id"])
+            ok, message = actions.delete_label(row["id"])
             if ok:
                 self.selected.discard(row["id"])
+                self._toast(message, tone="info", icon="trash")
                 self.notify_changed()
+
+    def _toast(self, message, tone="ok", icon="check"):
+        if self.on_toast:
+            self.on_toast(message, tone=tone, icon=icon)
 
     # ---------- souris ----------
     def _hit(self, pos):

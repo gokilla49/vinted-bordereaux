@@ -1,15 +1,15 @@
 """Fenêtre « Suivi du colis » : n° de suivi, transporteur, état et événements.
 
-Permet de corriger un n° erroné, de forcer le transporteur, d'interroger le service public,
-d'ouvrir la page du transporteur et de marquer le colis envoyé — les gestes qui débloquent
-un bordereau. Parité avec l'ancienne modale web.
+Présentation en cartes (champs / état du colis), boutons à icônes. Permet de corriger un n°
+erroné, de forcer le transporteur, d'interroger le service public, d'ouvrir la page du
+transporteur et de marquer le colis envoyé — les gestes qui débloquent un bordereau.
 """
 from datetime import datetime
 
 from PySide6.QtCore import Qt, QThread, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QHBoxLayout, QLabel, QLineEdit,
-                               QPlainTextEdit, QPushButton, QVBoxLayout)
+from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QFrame, QHBoxLayout, QLabel,
+                               QLineEdit, QPlainTextEdit, QPushButton, QVBoxLayout)
 
 from vinted import tracking
 from vinted.ui import actions, theme
@@ -44,16 +44,17 @@ class TrackingDialog(QDialog):
         super().__init__(parent)
         self.row = row
         self.colors = theme.palette()
+        c = self.colors
         self.changed = False
         self.setWindowTitle("Suivi du colis")
-        self.setMinimumWidth(640)
+        self.setMinimumWidth(600)
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(18, 16, 18, 16)
-        lay.setSpacing(10)
+        lay.setSpacing(12)
 
         title = QLabel(row.get("article") or "Bordereau")
-        title.setStyleSheet("font-weight: 600; font-size: 15px;")
+        title.setStyleSheet("font-weight: 700; font-size: 16px;")
         title.setWordWrap(True)
         lay.addWidget(title)
 
@@ -61,15 +62,35 @@ class TrackingDialog(QDialog):
         subtitle.setObjectName("muted")
         lay.addWidget(subtitle)
 
+        # ----- carte : n° de suivi + transporteur -----
+        card = QFrame()
+        card.setObjectName("card")
+        fl = QVBoxLayout(card)
+        fl.setContentsMargins(16, 12, 16, 12)
+        fl.setSpacing(8)
+
+        def field_label(text):
+            lab = QLabel(text)
+            lab.setObjectName("muted")
+            lab.setMinimumWidth(92)
+            return lab
+
         line = QHBoxLayout()
         line.setSpacing(8)
+        line.addWidget(field_label("N° de suivi"))
         self.number = QLineEdit(row.get("tracking") or "")
         self.number.setPlaceholderText("N° de suivi")
         line.addWidget(self.number, 2)
         self.copy_btn = QPushButton("Copier")
+        self.copy_btn.setIcon(theme.icon("copy", c["text"], 15))
         self.copy_btn.setToolTip("Copier le n° de suivi")
         self.copy_btn.clicked.connect(self.copy_number)
         line.addWidget(self.copy_btn)
+        fl.addLayout(line)
+
+        line2 = QHBoxLayout()
+        line2.setSpacing(8)
+        line2.addWidget(field_label("Transporteur"))
         self.carrier = QComboBox()
         self.carrier.addItem("(détection automatique)", "")
         for key, info in tracking.CARRIERS.items():
@@ -79,55 +100,93 @@ class TrackingDialog(QDialog):
         forced = row.get("carrier") or ""
         index = self.carrier.findData(forced)
         self.carrier.setCurrentIndex(max(0, index))
-        line.addWidget(self.carrier, 1)
-        lay.addLayout(line)
+        line2.addWidget(self.carrier, 1)
+        fl.addLayout(line2)
+        lay.addWidget(card)
 
+        # ----- carte : état du colis + événements -----
+        card2 = QFrame()
+        card2.setObjectName("card")
+        sl = QVBoxLayout(card2)
+        sl.setContentsMargins(16, 12, 16, 12)
+        sl.setSpacing(8)
+        head = QHBoxLayout()
+        head.setSpacing(8)
+        ic = QLabel()
+        ic.setFixedSize(17, 17)
+        ic.setPixmap(theme.icon_pixmap("truck", c["accent"], 17))
+        ic.setStyleSheet("background: transparent;")
+        head.addWidget(ic)
+        st = QLabel("État du colis")
+        st.setStyleSheet("font-weight: 700; font-size: 14px;")
+        head.addWidget(st, 1)
+        sl.addLayout(head)
         self.state = QLabel(self._state_text(row))
         self.state.setWordWrap(True)
-        lay.addWidget(self.state)
-
+        self.state.setTextFormat(Qt.TextFormat.RichText)
+        sl.addWidget(self.state)
         self.events = QPlainTextEdit()
+        self.events.setObjectName("events")
         self.events.setReadOnly(True)
-        self.events.setMinimumHeight(140)
+        self.events.setMinimumHeight(120)
         self.events.setPlainText(self._events_text(row))
-        lay.addWidget(self.events)
+        sl.addWidget(self.events)
+        lay.addWidget(card2)
 
         self.msg = QLabel("")
         self.msg.setObjectName("muted")
         self.msg.setWordWrap(True)
         lay.addWidget(self.msg)
 
-        foot = QHBoxLayout()
-        foot.setSpacing(8)
+        # ----- boutons (2 rangées : actions de vérification puis validation) -----
+        foot1 = QHBoxLayout()
+        foot1.setSpacing(8)
         self.check_btn = QPushButton("Vérifier maintenant")
+        self.check_btn.setIcon(theme.icon("refresh", c["text"], 15))
         self.check_btn.clicked.connect(self.check)
         self.quick_btn = QPushButton("Ouvrir + marquer envoyé")
+        self.quick_btn.setIcon(theme.icon("external", c["text"], 15))
         self.quick_btn.setToolTip("Ouvre la page du transporteur et marque le colis envoyé en un clic "
                                   "(transporteurs sans suivi public, ex. Mondial Relay)")
         self.quick_btn.clicked.connect(self.open_and_mark_sent)
         self.link_btn = QPushButton("Page du transporteur")
+        self.link_btn.setIcon(theme.icon("external", c["text"], 15))
         self.link_btn.setToolTip("Ouvrir le suivi du colis sur le site du transporteur")
         self.link_btn.clicked.connect(self.open_carrier_page)
-        self.sent_btn = QPushButton("Marquer envoyé" if not row.get("manual_sent_at") else "Annuler l'envoi")
+        foot1.addWidget(self.check_btn)
+        foot1.addWidget(self.quick_btn)
+        foot1.addWidget(self.link_btn)
+        foot1.addStretch(1)
+        lay.addLayout(foot1)
+
+        foot2 = QHBoxLayout()
+        foot2.setSpacing(8)
+        self.sent_btn = QPushButton()
         self.sent_btn.clicked.connect(self.toggle_sent)
         save_btn = QPushButton("Enregistrer")
+        save_btn.setIcon(theme.icon("check", c["accent_ink"], 15))
         save_btn.setObjectName("primary")
         save_btn.clicked.connect(self.save)
         close_btn = QPushButton("Fermer")
+        close_btn.setIcon(theme.icon("close", c["text"], 15))
         close_btn.clicked.connect(self.reject)
-        foot.addWidget(self.check_btn)
-        foot.addWidget(self.quick_btn)
-        foot.addWidget(self.link_btn)
-        foot.addStretch(1)
-        foot.addWidget(self.sent_btn)
-        foot.addWidget(save_btn)
-        foot.addWidget(close_btn)
-        lay.addLayout(foot)
+        foot2.addStretch(1)
+        foot2.addWidget(self.sent_btn)
+        foot2.addWidget(save_btn)
+        foot2.addWidget(close_btn)
+        lay.addLayout(foot2)
 
+        self._update_sent_btn()
         self.number.textChanged.connect(self._sync_link)
         self.carrier.currentIndexChanged.connect(self._sync_link)
         self._sync_link()
         self._worker = None
+
+    def _update_sent_btn(self):
+        c = self.colors
+        sent = bool(self.row.get("manual_sent_at"))
+        self.sent_btn.setText("Annuler l'envoi" if sent else "Marquer envoyé")
+        self.sent_btn.setIcon(theme.icon("close" if sent else "check", c["text"], 15))
 
     # ---------- affichage ----------
     @staticmethod
@@ -233,7 +292,7 @@ class TrackingDialog(QDialog):
         ok, message = actions.mark_sent(self.row["id"])
         if ok:
             self.row["manual_sent_at"] = True
-            self.sent_btn.setText("Annuler l'envoi")
+            self._update_sent_btn()
             self.changed = True
             self.msg.setText("Page du transporteur ouverte et colis marqué envoyé.")
         else:
@@ -283,11 +342,10 @@ class TrackingDialog(QDialog):
             ok, message = actions.unmark_sent(self.row["id"])
             if ok:
                 self.row["manual_sent_at"] = None
-                self.sent_btn.setText("Marquer envoyé")
         else:
             ok, message = actions.mark_sent(self.row["id"])
             if ok:
                 self.row["manual_sent_at"] = True
-                self.sent_btn.setText("Annuler l'envoi")
+        self._update_sent_btn()
         self.changed = True
         self.msg.setText(message)
