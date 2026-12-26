@@ -102,6 +102,22 @@ avec `demo-vinted-data` (hors dépôt), puis validation visuelle avant la phase 
       27 tests au total.
 
 ## Phase F — Recette & livraison
-- [ ] Vérification clair/sombre, 1440/1100/860/760 px, DPI 100/125/150 %.
-- [ ] Tests ajoutés à `tests/`, captures avant/après dans `apercus-ui/` (hors dépôt).
-- [ ] Mise à jour README/CONTEXT, build, release v3.5.
+- [x] Recette clair/sombre à 1440 / 1100 / 860 / 760 px (captures hors dépôt dans
+      `apercus-ui/` : `{light,dark}_{1440,1100,860,760}_{bordereaux,ventes}.png`, + DPI 125/150 %).
+- [x] Corrections issues de la recette :
+      - barre latérale déployée seulement si la barre supérieure complète tient dans la largeur
+        restante (`TOPBAR_MIN = 1030` → repli sous ~1256 px ; plus de chevauchement titre /
+        actions à 1100 px) ; bouton « Synchroniser les mails » en large, « Synchroniser » en étroit ;
+      - « & » doublé dans le bouton de navigation (« Ventes & bénéfices » ne devient plus un
+        raccourci clavier) ;
+      - tri « Plus urgent » (au lieu de « Urgence (échéance) ») et listes déroulantes de la
+        barre d'outils à 180 px minimum (plus de texte tronqué) ;
+      - ombres des cartes KPI contenues (flou 18, décalage 4, grille à 14 px) : plus d'artefact
+        entre les rangées en fenêtre étroite.
+- [x] Documentation : README (interface v3.5, thème v2, installeur 3.5), CONTEXT, AGENTS,
+      PLAN_NATIF ; version `APP_VERSION = "3.5"` + `installer.iss` 3.5.
+- [x] Tests : 27 tests pytest verts (recette visuelle couverte par
+      `test_sidebar_navigation_responsive_and_category_filter`,
+      `test_sales_page_responsive_layouts_and_table`, `test_settings_dialog_responsive_cards`,
+      `test_toast_and_page_fade`).
+- [x] Build exe + installeur `BordereauxVentes-Setup-3.5.exe`, release GitHub **v3.5** publiée.

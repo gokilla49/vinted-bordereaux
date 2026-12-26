@@ -8,7 +8,8 @@ suivi automatique), puis supprimer Flask, pywebview et les fichiers `static/*.ht
 contrôles modernisés + améliorations 2, 3, 11, 13, 14, 16).** Releases GitHub v3.1 à v3.3
 publiées puis v3.4 (voir `CONTEXT.md`). L'amélioration 16 = suite de tests versionnée dans
 `tests/` (pytest) + GitHub Action `Tests` (`.github/workflows/tests.yml`).
-**Refonte UI moderne & responsive (v3.5)** : voir `PLAN_UI.md` (phases A à F).
+**Refonte UI moderne & responsive (v3.5, terminée)** : voir `PLAN_UI.md` (phases A à F faites,
+release v3.5 publiée avec l'installeur).
 
 Décisions actées :
 - l'ancienne interface web (`--ui web`) reste disponible jusqu'à la phase 6, puis est supprimée ;

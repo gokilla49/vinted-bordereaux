@@ -11,7 +11,7 @@
 ## 2. Carte du code (où toucher pour…)
 | Besoin | Fichier | Contenu |
 |---|---|---|
-| Point d'entrée, version | `app.py` (~30 l.) | `APP_VERSION = "3.4"` (défini dans `vinted/__init__.py`), lance `vinted.ui.main_window.run()` |
+| Point d'entrée, version | `app.py` (~30 l.) | `APP_VERSION = "3.5"` (défini dans `vinted/__init__.py`), lance `vinted.ui.main_window.run()` |
 | Routes → non : plus de serveur web | — | l'application est 100 % native PySide6 depuis la v3.1 |
 | Lire un mail, un PDF, un prix, une échéance | `vinted/parsing.py` | fonctions pures, sans état |
 | Données d'affichage | `vinted/services.py` | `label_rows` (photo), `sale_rows` (statut, `ship_hours`, `label_id`), `sales_csv`, `parse_amount`, `STATUS_FR` |
@@ -25,22 +25,22 @@
 | Transporteurs, suivi de colis | `vinted/tracking.py` | `CARRIERS`, laposte/Vinted Go, `tracking_refresh` |
 | Suivi automatique en fond + réglage | `vinted/autotracking.py` | cycle horaire, `auto_tracking_config_set`, état dans `data/auto_tracking.json` |
 | Fenêtre native | `vinted/ui/main_window.py` | fenêtre, **barre latérale** (`sidebar.py`) + barre supérieure responsive (menu ⋯ en étroit), page Bordereaux (toolbar 2 rangées, chips de catégories cliquables via `flow_layout.py`), tray, instance unique (`data/app.lock`), suivi auto annoncé, synchro auto des mails (`_maybe_auto_sync`), bannière « mise à jour disponible », raccourcis clavier, journal, `run()` |
-| Barre latérale / flux | `vinted/ui/sidebar.py`, `flow_layout.py` | nav teal dégradée (étendue 226 px / icônes 68 px < 1080 px), `FlowLayout` (retour à la ligne des chips) |
+| Barre latérale / flux | `vinted/ui/sidebar.py`, `flow_layout.py` | nav teal dégradée (étendue 226 px / icônes 68 px ; repli dès que la barre supérieure ne tient plus : `width < 1080` ou `width - 226 < TOPBAR_MIN 1030` ≈ 1256 px), `FlowLayout` (retour à la ligne des chips) |
 | Liste des bordereaux | `vinted/ui/labels_view.py` | **virtualisée** : `_LabelsModel` (modèle plat catégorie → groupe → ligne) + `LabelDelegate` (peinture QPainter + hit-test : case, boutons à icônes, lien, fusion de groupe) ; mode ligne (≥ 760 px) ↔ carte 2 étages (< 760 px) ↔ boutons icônes seules (< 520 px) ; liseré de catégorie, pills, états vides illustrés ; filtre catégorie, recherche, tri, compact |
 | Page Ventes & bénéfices | `vinted/ui/sales_page.py` | KPI, période/granularité (FlowLayout), tableau éditable, filtres, « À savoir », export CSV ; responsive : KPI 5/3/2 colonnes, graphiques et insights 2→1 colonne, colonnes secondaires masquées < 780 px |
 | Graphiques natifs | `vinted/ui/charts.py` | `BarChart`, `LineChart`, `DonutChart` (QPainter) |
 | Vignettes photos | `vinted/ui/photos.py` | `PhotoCache` (réseau asynchrone + cache `data/photos/`), `Thumb`, `rounded_pixmap` ; le délégué de la liste et la page Ventes dessinent via le cache |
 | Dialogues | `vinted/ui/settings_dialog.py`, `tracking_dialog.py`, `toast.py` | réglages en cartes (boîte mail, suivi auto, synchro auto, maintenance) + liste des boîtes en cartes, 1 colonne < 800 px ; suivi d'un colis en cartes à icônes (« Copier », « Ouvrir + marquer envoyé ») ; toast flottant de confirmation |
 | Synchro IMAP, actions | `vinted/ui/sync.py`, `actions.py` | `sync_all`, marquer envoyé, suivi, suppression, fusion PDF, import `.eml`, relance |
-| Thème | `vinted/ui/theme.py` | palette « Vinted classique » (teal `#007782`, fond `#f6f7f8`, encre `#15191a`), thème sombre anthracite + teal clair (`#3fb8c4`), feuille de style globale ; boutons, listes déroulantes, compteurs, cases à cocher et champs modernisés (survol/appui/focus, icônes chevrons + coche générées en PNG dans `data/cache/icones/`) |
-| Empaquetage | `packaging/` | `BordereauxVentes.spec`, `installer.iss` (3.4), `build.ps1` |
+| Thème | `vinted/ui/theme.py` | palette v2 « Vinted affirmé » (fond `#eef5f5`, carte `#ffffff`, encre `#0e2226`, gris `#42565a`, teal `#007782`, aqua `#00bfae`, ambre `#ffb000`, sidebar `#006b75`/`#00808c`, palette graphiques ardoise/teal), thème sombre équivalent, police de base 11 pt, QSS v2 (cartes radius 14, boutons dégradés, sidebar, `accountList`, `events`), icônes dessinées `icon`/`icon_pixmap`, `add_shadow` |
+| Empaquetage | `packaging/` | `BordereauxVentes.spec`, `installer.iss` (3.5), `build.ps1` |
 | Tests versionnés + CI | `tests/`, `.github/workflows/tests.yml` | pytest : `test_data.py`, `test_secrets.py`, `test_autosync.py`, `test_updates.py`, `test_ui.py` (Qt offscreen), `test_smoke.py` (lancement réel) ; `conftest.py` isole `VINTED_DATA`/QSettings ; CI `windows-latest` sur push/PR |
 | Ressources | `static/` | `icon.ico`, `icon.png` uniquement |
 
 ## 3. Fonctionnement (l'essentiel)
 - **Interface native PySide6 uniquement** (v3.1) : aucun serveur HTTP, aucun navigateur, aucune
   dépendance Flask/webview. `python app.py` ou l'exe ouvre la fenêtre.
-  - `main_window.py` : onglets Bordereaux / Ventes, synchronisation en QThread, vérification
+  - `main_window.py` : pages Bordereaux / Ventes via la barre latérale (fondu léger à l'arrivée), toasts de confirmation, synchronisation en QThread, vérification
     globale des suivis, import `.eml` (bouton + glisser-déposer), préférences `QSettings`
     (tri, vue compacte, géométrie).
   - **Comportement Windows** : `QSystemTrayIcon` (Ouvrir / Vérifier les suivis / Quitter) ; la
@@ -107,7 +107,7 @@ $env:VINTED_SMOKE_SECONDS="8"; $env:VINTED_NO_TRAY="1"; .\.venv\Scripts\python.e
 powershell -NoProfile -File packaging\build.ps1
 ```
 - Programme : `dist\BordereauxVentes\BordereauxVentes.exe`
-- Installeur : `packaging\Output\BordereauxVentes-Setup-3.4.exe` (par utilisateur, sans admin)
+- Installeur : `packaging\Output\BordereauxVentes-Setup-3.5.exe` (par utilisateur, sans admin)
 - Dépendances : `pypdf`, `PySide6-Essentials`, `pyinstaller` (voir `requirements.txt`) ;
   tests : `pytest>=8.0,<9` (`requirements-dev.txt` — pytest 9 plante avec Python 3.10.0).
   `.venv/` local est ignoré par git ; Inno Setup 7 : `%LOCALAPPDATA%\Programs\Inno Setup 7\ISCC.exe`.
@@ -133,24 +133,18 @@ powershell -NoProfile -File packaging\build.ps1
   `VINTED_NO_UPDATE_CHECK=1` (tests).
 
 ## 6. État
-- **Refonte UI en cours (v3.5, plan détaillé dans `PLAN_UI.md`)** : style « Vinted affirmé »,
-  barre latérale gauche, responsive jusqu'à 760 px, livrée phase par phase avec démo relancée.
-  Phase A faite : palette v2 (fond teinté, aqua/ambre, tokens), QSS v2 (cartes radius 14,
-  boutons dégradés), bibliothèque d'icônes dessinées (`theme.icon`), ombres, KPI/graphiques Ventes
-  colorés + icônes ; anneau « Éditorial G1 » (ardoise + teal). Phase B faite : barre latérale
-  gauche teal dégradée (repliée en icônes < 1080 px), barre supérieure (titre de page + actions
-  icônes, menu ⋯ en étroit), toolbar Bordereaux sur 2 rangées, chips de catégories colorées
-  cliquables avec retour à la ligne (`FlowLayout`), barre d'état dans la colonne de contenu,
-  fenêtre min 760×560. Phase C faite : liste des bordereaux responsive et moderne (cartes 2
-  étages en étroit, boutons à icônes, corbeille, liseré de catégorie, pills, compteurs en
-  pastilles, états vides illustrés) + contraste/lisibilité renforcés (gris `#42565a`, encre
-  `#0e2226`, police 11 pt, sidebar éclaircie, placeholders colorés). Phase D faite : page
-  Ventes responsive (KPI 5/3/2 colonnes, graphiques et insights 2→1 colonne, outils en
-  FlowLayout, colonnes secondaires du tableau masquées < 780 px, pastilles d'icônes KPI,
-  bandeau ambre avec icône). Phase E faite : Réglages en cartes + 1 colonne < 800 px, Suivi
-  du colis en cartes à icônes, toasts de confirmation (`toast.py`), fondu entre pages
-  (`MainWindow._fade_stack`). Reste phase F (recette multi-largeurs/DPI, docs, build,
-  release v3.5).
+- **v3.5 : refonte UI « Vinted affirmé » terminée** (phases A à F de `PLAN_UI.md`, 27 tests) —
+  palette v2 (fond teinté, aqua/ambre, tokens), QSS v2 (cartes radius 14, boutons dégradés),
+  icônes dessinées (`theme.icon`), ombres, anneau « Éditorial G1 » ; barre latérale gauche teal
+  dégradée (repliée en icônes quand la barre supérieure ne tient plus, ≈ 1256 px ; menu ⋯ en
+  étroit), barre supérieure titre + actions, toolbar Bordereaux sur 2 rangées, chips de
+  catégories cliquables (`FlowLayout`), liste des bordereaux responsive (cartes 2 étages < 760 px,
+  boutons à icônes, états vides illustrés) ; page Ventes responsive (KPI 5/3/2 colonnes,
+  graphiques et insights 2→1, colonnes secondaires masquées < 780 px, pastilles KPI, bandeau
+  ambre à icône) ; Réglages en cartes + 1 colonne < 800 px, Suivi du colis en cartes à icônes,
+  toasts de confirmation (`toast.py`), fondu entre pages (`MainWindow._fade_stack`) ; contraste
+  renforcé (gris `#42565a`, encre `#0e2226`, police 11 pt). Recette clair/sombre 1440/1100/860/760
+  et DPI (captures `apercus-ui/` hors dépôt) ; fenêtre min 760×560.
 - **v3.4 : contrôles modernisés** — boutons (arrondis, survol/appui/focus, primaires avec
   variantes clair/sombre), listes déroulantes et compteurs avec chevrons dessinés et popup
   stylée, cases à cocher personnalisées (QSS + délégué de la liste des bordereaux), champs
