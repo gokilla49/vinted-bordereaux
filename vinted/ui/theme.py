@@ -29,8 +29,9 @@ LIGHT = {
     "bad": "#d9434f", "bad_bg": "#fde8ea",
     "urgent": "#e59a17", "send": "#008a96", "transit": "#00a89c",
     "livred": "#2f86c4", "done": "#1e9e6a", "cancel": "#93a2a5",
-    "chart_ca": "#007782", "chart_profit": "#00bfae", "chart_cost": "#ff7a59",
-    "chart_cost2": "#ffb000", "chart_other": "#7b8cff",
+    # Style « Éditorial » : neutres ardoise + un seul accent teal Vinted (G1 retenu)
+    "chart_ca": "#6e8b99", "chart_profit": "#007782", "chart_cost": "#2f4858",
+    "chart_cost2": "#6e8b99", "chart_other": "#b7cdd2",
     "sidebar": "#006b75", "sidebar_top": "#00808c", "sidebar_soft": "#127c87",
     "sidebar_ink": "#f1fbfb", "sidebar_muted": "#b5dde0",
 }
@@ -45,8 +46,8 @@ DARK = {
     "bad": "#f28a93", "bad_bg": "#3a1f24",
     "urgent": "#f0b24a", "send": "#4fc5d0", "transit": "#52d3c4",
     "livred": "#6fa8d6", "done": "#5fd0a8", "cancel": "#8ea4a7",
-    "chart_ca": "#3fc5d0", "chart_profit": "#42d6c2", "chart_cost": "#ff9274",
-    "chart_cost2": "#ffc24a", "chart_other": "#93a2ff",
+    "chart_ca": "#8fa9b8", "chart_profit": "#3fc5d0", "chart_cost": "#5f8194",
+    "chart_cost2": "#8fa9b8", "chart_other": "#c2d4da",
     "sidebar": "#0f2629", "sidebar_top": "#133034", "sidebar_soft": "#17383c",
     "sidebar_ink": "#e9f2f2", "sidebar_muted": "#88a7aa",
 }

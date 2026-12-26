@@ -583,7 +583,7 @@ class SalesPage(QWidget):
             by_h[r["sold_dt"].hour] += 1
         self.chart_dow.set_data(["Lun.", "Mar.", "Mer.", "Jeu.", "Ven.", "Sam.", "Dim."],
                                 [("Ventes", by_dow, "accent")])
-        self.chart_hour.set_data([f"{h} h" for h in range(24)], [("Ventes", by_h, "accent2")])
+        self.chart_hour.set_data([f"{h} h" for h in range(24)], [("Ventes", by_h, "accent")])
 
     # ---------- « À savoir » ----------
     def _render_insights(self):
