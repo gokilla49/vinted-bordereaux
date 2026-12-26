@@ -226,12 +226,14 @@ def stylesheet(c):
     QComboBox QAbstractItemView::item:selected {{ background: {soft}; color: {c['text']}; }}
 
     QSpinBox, QDoubleSpinBox {{ padding-right: 34px; }}
+    /* hauteur en pixels : « height: 50% » donne des boutons qui se chevauchent (Qt calcule
+       le pourcentage sur une base de 100 px) et rendaient les deux flèches inversées */
     QSpinBox::up-button, QDoubleSpinBox::up-button {{
-        subcontrol-origin: border; subcontrol-position: top right; width: 28px; height: 50%;
+        subcontrol-origin: border; subcontrol-position: top right; width: 28px; height: 20px;
         border: 0; border-left: 1px solid {c['line']}; background: transparent;
     }}
     QSpinBox::down-button, QDoubleSpinBox::down-button {{
-        subcontrol-origin: border; subcontrol-position: bottom right; width: 28px; height: 50%;
+        subcontrol-origin: border; subcontrol-position: bottom right; width: 28px; height: 20px;
         border: 0; border-left: 1px solid {c['line']}; background: transparent;
     }}
     QSpinBox::up-button:hover, QSpinBox::down-button:hover,

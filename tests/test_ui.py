@@ -5,8 +5,9 @@ from datetime import datetime, timedelta
 from unittest import mock
 
 import pytest
-from PySide6.QtCore import QSettings, QUrl
-from PySide6.QtWidgets import QApplication
+from PySide6.QtCore import QPoint, QSettings, Qt, QUrl
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QSpinBox
 
 from tests.helpers import add_account, make_completed, make_label, make_sale
 from vinted import APP_VERSION, accounts, autosync, services, storage
@@ -120,6 +121,27 @@ def test_sales_page_kpi_filters_and_cost_edit(ui_app):
     assert [r["id"] for r in page._visible] == ["s3"]
     win._force_quit = True
     win.close()
+
+
+def test_spinbox_up_increments_and_down_decrements(ui_app):
+    """Les boutons du compteur ne doivent pas être inversés ni se chevaucher (thème QSS)."""
+    spin = QSpinBox()
+    spin.setRange(0, 100)
+    spin.setValue(10)
+    spin.setMinimumWidth(150)
+    spin.show()
+    ui_app.processEvents()
+    h = spin.height()
+    QTest.mouseClick(spin, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                     QPoint(spin.width() - 12, 8))
+    ui_app.processEvents()
+    assert spin.value() == 11, "le bouton du haut doit augmenter"
+    QTest.mouseClick(spin, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                     QPoint(spin.width() - 12, h - 8))
+    ui_app.processEvents()
+    assert spin.value() == 10, "le bouton du bas doit diminuer"
+    assert h >= 36
+    spin.close()
 
 
 def test_settings_dialog_auto_sync_and_tracking(ui_app):
