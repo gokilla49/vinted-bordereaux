@@ -484,7 +484,7 @@ def test_settings_dialog_responsive_cards(ui_app):
         for widget in (dlg.test_btn, dlg.delete_btn, dlg.save_btn, dlg.form_title, dlg.label,
                        dlg.host, dlg.user, dlg.password, dlg.folder, dlg.port, dlg.days,
                        dlg.track_auto, dlg.track_interval, dlg.sync_auto, dlg.sync_interval,
-                       dlg.active):
+                       dlg.printer_box, dlg.watermark_check, dlg.active):
             if widget.isHidden():
                 continue
             right = widget.mapTo(vp, QPoint(widget.width(), 0)).x()
@@ -727,3 +727,76 @@ def test_update_button_failure_shows_message_and_reenables(ui_app, tmp_path):
     assert win.update_now_btn.isEnabled() and not win.update_banner.isHidden()
     win._force_quit = True
     win.close()
+
+
+def test_print_button_follows_selection_and_uses_settings(ui_app):
+    now = datetime.now()
+    db = storage.db_load()
+    add_account(db)
+    db["labels"]["p1"] = make_label("p1", article="Robe fleurie", transaction="t1",
+                                    deadline=now + timedelta(days=2))
+    db["labels"]["p2"] = make_label("p2", article="Chaussures", transaction="t2",
+                                    deadline=now + timedelta(days=2))
+    storage.db_save(db)
+    QSettings().setValue("printing/printer", "Y41BT Label")
+    QSettings().setValue("printing/watermark", False)
+
+    import vinted.ui.main_window as mw
+
+    win = mw.MainWindow()
+    win.resize(1100, 700)
+    win.show()
+    ui_app.processEvents()
+    assert not win.print_btn.isEnabled() and win.print_btn.text() == "Imprimer"
+
+    win.view._toggle_id("p1")
+    win.view._toggle_id("p2")
+    ui_app.processEvents()
+    assert win.print_btn.isEnabled()
+    assert win.print_btn.text() == "Imprimer (2)"
+
+    calls = []
+
+    def fake_print(ids, printer_name="", watermark=True):
+        calls.append((list(ids), printer_name, watermark))
+        return True, "2 bordereau(x) envoyé(s) à « Y41BT Label ».", 2
+
+    with mock.patch.object(mw, "actions_print", side_effect=fake_print):
+        win.print_btn.click()
+        ui_app.processEvents()
+    assert calls and set(calls[0][0]) == {"p1", "p2"}
+    assert calls[0][1] == "Y41BT Label" and calls[0][2] is False
+    assert "Y41BT Label" in win.status.currentMessage()
+
+    with mock.patch.object(mw, "actions_print",
+                           return_value=(False, "Aucune imprimante disponible.", 0)):
+        win.print_btn.click()
+        ui_app.processEvents()
+    assert "Aucune imprimante" in win.status.currentMessage()
+    win._force_quit = True
+    win.close()
+
+
+def test_settings_dialog_printing_card_persists(ui_app):
+    from unittest import mock
+
+    import vinted.ui.settings_dialog as sd
+
+    QSettings().setValue("printing/printer", "Y41BT Label")
+    QSettings().setValue("printing/watermark", False)
+    with mock.patch.object(sd.printing, "available_printers",
+                           return_value=["Y41BT Label", "Microsoft Print to PDF"]):
+        dlg = sd.SettingsDialog()
+    assert dlg.printer_box.currentData() == "Y41BT Label"
+    assert dlg.printer_box.findData("Microsoft Print to PDF") >= 0
+    assert not dlg.watermark_check.isChecked()
+
+    dlg.watermark_check.setChecked(True)
+    dlg.printer_box.setCurrentIndex(dlg.printer_box.findData("Microsoft Print to PDF"))
+    settings = QSettings()
+    assert settings.value("printing/printer") == "Microsoft Print to PDF"
+    assert settings.value("printing/watermark", True, type=bool) is True
+
+    dlg.printer_box.setCurrentIndex(dlg.printer_box.findData(""))
+    assert settings.value("printing/printer") == ""
+    dlg.close()

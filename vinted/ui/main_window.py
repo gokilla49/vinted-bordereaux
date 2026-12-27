@@ -28,6 +28,7 @@ from vinted.storage import STATIC, db_load, db_save
 from vinted.ui import theme
 from vinted.ui.actions import import_eml as actions_import
 from vinted.ui.actions import merge_pdfs as actions_merge
+from vinted.ui.actions import print_labels as actions_print
 from vinted.ui.flow_layout import FlowLayout
 from vinted.ui.labels_view import LabelsView
 from vinted.ui.sales_page import SalesPage
@@ -385,6 +386,14 @@ class MainWindow(QMainWindow):
         self.sel_label.setObjectName("muted")
         row2.addWidget(self.sel_label)
         row2.addStretch(1)
+
+        self.print_btn = QPushButton("Imprimer")
+        self.print_btn.setIcon(theme.icon("printer", c["text"], 16))
+        self.print_btn.setEnabled(False)
+        self.print_btn.setToolTip("Imprimer les bordereaux cochés sur l'imprimante d'étiquettes "
+                                  "10 × 15 cm, avec le nom de l'article en filigrane")
+        self.print_btn.clicked.connect(self._print_selected)
+        row2.addWidget(self.print_btn)
 
         self.merge_btn = QPushButton("Fusionner")
         self.merge_btn.setIcon(theme.icon("layers", c["text"], 16))
@@ -750,6 +759,8 @@ class MainWindow(QMainWindow):
             self.show_toast(message, tone="ok" if result.get("ok") else "warn", icon="refresh")
 
     def _update_merge(self, count):
+        self.print_btn.setText(f"Imprimer ({count})" if count else "Imprimer")
+        self.print_btn.setEnabled(bool(count))
         self.merge_btn.setText(f"Fusionner ({count})" if count else "Fusionner")
         self.merge_btn.setEnabled(bool(count))
         if count:
@@ -760,6 +771,19 @@ class MainWindow(QMainWindow):
 
     def _merge_selected(self):
         self._merge_ids(self.view.selected_ids())
+
+    def _print_selected(self):
+        self._print_ids(self.view.selected_ids())
+
+    def _print_ids(self, ids):
+        ids = [i for i in (ids or []) if i]
+        if not ids:
+            return
+        printer = str(self.settings.value("printing/printer", "") or "")
+        watermark = self.settings.value("printing/watermark", True, type=bool)
+        ok, message, _pages = actions_print(ids, printer_name=printer, watermark=watermark)
+        self.status.showMessage(message, 15000)
+        self.show_toast(message, tone="ok" if ok else "warn", icon="printer")
 
     def _merge_ids(self, ids):
         ids = [i for i in (ids or []) if i]

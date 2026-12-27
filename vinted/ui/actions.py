@@ -181,3 +181,34 @@ def import_eml(paths, account=None):
     _save(db)
     return True, (f"{labels} bordereau(x), {sales_count} vente(s), "
                   f"{completed} finalisation(s)" + (f", {skipped} ignoré(s)" if skipped else ""))
+
+
+def print_labels(label_ids, printer_name="", watermark=True, output_path=None):
+    """Imprime les bordereaux donnés (10 × 15 cm, un par page) avec le nom de l'article en filigrane.
+
+    `printer_name` vide = imprimante d'étiquettes détectée automatiquement (ou le défaut Windows).
+    `output_path` écrit le résultat dans un PDF au lieu d'imprimer (tests, vérification).
+    Renvoie (ok, message, nombre de pages envoyées).
+    """
+    db = db_load()
+    jobs = []
+    ignored = 0
+    for label_id in label_ids or []:
+        lab = db["labels"].get(label_id)
+        if not lab or not lab.get("pdf"):
+            ignored += 1
+            continue
+        path = PDFS / lab["pdf"]
+        if not path.is_file():
+            ignored += 1
+            continue
+        jobs.append((str(path), lab.get("article") or ""))
+    if not jobs:
+        return False, "Aucun PDF à imprimer pour cette sélection.", 0
+    from vinted import printing
+
+    ok, message, pages = printing.print_labels(jobs, printer_name=printer_name,
+                                               watermark=watermark, output_path=output_path)
+    if ok and ignored:
+        message += f" {ignored} bordereau(x) sans PDF ignoré(s)."
+    return ok, message, pages

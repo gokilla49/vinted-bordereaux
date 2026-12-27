@@ -3,14 +3,14 @@
 Présentation en cartes ; sous 800 px de large, la liste des boîtes passe au-dessus du
 formulaire (une seule colonne). Lit et écrit directement la base et les secrets.
 """
-from PySide6.QtCore import QSize, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtCore import QSettings, QSize, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QApplication, QBoxLayout, QCheckBox, QComboBox, QDialog, QFormLayout,
                                QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
                                QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSpinBox,
                                QVBoxLayout, QWidget)
 
-from vinted import accounts, autosync, autotracking
+from vinted import accounts, autosync, autotracking, printing
 from vinted.mailbox import imap_connect, imap_folders, imap_hint
 from vinted.storage import DATA, db_load, db_save
 from vinted.ui import theme
@@ -79,6 +79,7 @@ class SettingsDialog(QDialog):
         self.accounts = []
         self._worker = None
         self._loading_track = True
+        self._loading_print = True
         self._narrow = None
 
         self.root = QBoxLayout(QBoxLayout.Direction.LeftToRight, self)
@@ -262,7 +263,35 @@ class SettingsDialog(QDialog):
         cl.addWidget(sync_hint)
         form_lay.addWidget(card)
 
-        # --- carte 4 : maintenance ---
+        # --- carte 4 : impression des bordereaux ---
+        card, cl = self._card()
+        cl.addWidget(self._section_title("Impression des bordereaux", "printer", 14))
+        print_form = QFormLayout()
+        print_form.setSpacing(9)
+        print_form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        print_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        print_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+        self.printer_box = QComboBox()
+        self.printer_box.setToolTip("File Windows utilisée par le bouton « Imprimer »")
+        self.printer_box.addItem("Automatique (imprimante d'étiquettes)", "")
+        for name in printing.available_printers():
+            self.printer_box.addItem(name, name)
+        print_form.addRow("Imprimante", self.printer_box)
+        cl.addLayout(print_form)
+        self.watermark_check = QCheckBox(
+            "Nom de l'article en filigrane discret sur chaque bordereau")
+        self.watermark_check.setChecked(True)
+        cl.addWidget(self.watermark_check)
+        print_hint = QLabel("Les bordereaux cochés sont imprimés en 10 × 15 cm, un par page "
+                            "(imprimante d'étiquettes, par exemple « Y41BT Label »), avec le nom de "
+                            "l'article en tout petit dans le bas de l'étiquette.")
+        print_hint.setObjectName("muted")
+        print_hint.setWordWrap(True)
+        print_hint.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        cl.addWidget(print_hint)
+        form_lay.addWidget(card)
+
+        # --- carte 5 : maintenance ---
         card, cl = self._card()
         cl.addWidget(self._section_title("Maintenance", "settings", 14))
         maint_host = QWidget()
@@ -294,10 +323,13 @@ class SettingsDialog(QDialog):
 
         self.reload()
         self._load_tracking()
+        self._load_printing()
         self.track_auto.toggled.connect(self._on_track_changed)
         self.track_interval.valueChanged.connect(self._on_track_changed)
         self.sync_auto.toggled.connect(self._on_sync_changed)
         self.sync_interval.valueChanged.connect(self._on_sync_changed)
+        self.printer_box.currentIndexChanged.connect(self._on_printing_changed)
+        self.watermark_check.toggled.connect(self._on_printing_changed)
         self._apply_responsive()
 
     # ---------- construction ----------
@@ -504,6 +536,23 @@ class SettingsDialog(QDialog):
                                  f"{self.sync_interval.value()} min.")
         else:
             self.message.setText("Synchronisation automatique désactivée.")
+
+    # ---------- impression ----------
+    def _load_printing(self):
+        s = QSettings()
+        name = str(s.value("printing/printer", "") or "")
+        idx = self.printer_box.findData(name)
+        self.printer_box.setCurrentIndex(idx if idx >= 0 else 0)
+        self.watermark_check.setChecked(s.value("printing/watermark", True, type=bool))
+        self._loading_print = False
+
+    def _on_printing_changed(self, *_args):
+        if self._loading_print:
+            return
+        s = QSettings()
+        s.setValue("printing/printer", self.printer_box.currentData() or "")
+        s.setValue("printing/watermark", self.watermark_check.isChecked())
+        s.sync()
 
     # ---------- valeurs ----------
     def _values(self):

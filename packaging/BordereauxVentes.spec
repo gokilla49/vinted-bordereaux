@@ -28,6 +28,9 @@ hiddenimports = [
     "vinted.ui.sync",
     "vinted.ui.actions",
     "vinted.services",
+    "vinted.printing",
+    "PySide6.QtPrintSupport",
+    "pypdfium2",
 ]
 
 for package in ("PySide6",):
