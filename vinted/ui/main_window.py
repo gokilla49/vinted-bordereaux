@@ -83,6 +83,26 @@ class _UpdateWorker(QThread):
             pass
 
 
+class _UpdateDownloadWorker(QThread):
+    """Téléchargement de l'installeur d'une release hors du fil de l'interface."""
+
+    progress = Signal(int, int)
+    done = Signal(dict)
+
+    def __init__(self, release, parent=None):
+        super().__init__(parent)
+        self.release = release
+
+    def run(self):
+        try:
+            path = updates.download_update(
+                self.release,
+                progress=lambda done, total: self.progress.emit(int(done), int(total)))
+            self.done.emit({"ok": True, "path": str(path)})
+        except Exception as exc:
+            self.done.emit({"ok": False, "message": str(exc) or "erreur inconnue"})
+
+
 class CategoryStrip(QWidget):
     """Chips colorées par catégorie : un clic filtre la liste, un second clic affiche tout.
 
@@ -180,8 +200,11 @@ class MainWindow(QMainWindow):
         self._sync_mode = "manual"    # « manual » (bouton / F5) ou « auto » (synchro planifiée)
         self._tracking_worker = None
         self._update_worker = None
+        self._download_worker = None
+        self._update_downloading = False
         self._update_version = ""
         self._update_url = ""
+        self._update_release = None
         self._ui_narrow = None
         self._ui_tight = None
         self._category_filter = ""
@@ -397,6 +420,10 @@ class MainWindow(QMainWindow):
         self.update_label.setWordWrap(True)
         self.update_label.setStyleSheet("background: transparent; color: %s; font-weight: 600;" % c["ok"])
         lay.addWidget(self.update_label, 1)
+        self.update_now_btn = QPushButton("Mettre à jour maintenant")
+        self.update_now_btn.setObjectName("primary")
+        self.update_now_btn.clicked.connect(self._start_update_install)
+        lay.addWidget(self.update_now_btn)
         self.update_link_btn = QPushButton("Voir la version")
         self.update_link_btn.clicked.connect(self._open_update_page)
         lay.addWidget(self.update_link_btn)
@@ -419,6 +446,8 @@ class MainWindow(QMainWindow):
         self._update_worker.start()
 
     def _on_update_found(self, rel):
+        if self._update_downloading:
+            return
         version = str(rel.get("version") or "").strip()
         if not version:
             return
@@ -426,15 +455,78 @@ class MainWindow(QMainWindow):
             return  # déjà ignorée par l'utilisateur pour cette version
         self._update_version = version
         self._update_url = rel.get("url") or updates.RELEASE_PAGE
+        self._update_release = rel
+        has_installer = updates.installer_asset(rel) is not None
+        self.update_now_btn.setEnabled(has_installer)
+        self.update_now_btn.setToolTip(
+            "" if has_installer else "Cette release ne contient pas d'installeur Windows.")
+        self.update_link_btn.setEnabled(True)
+        self.update_dismiss_btn.setEnabled(True)
         self.update_label.setText(
             f"Mise à jour disponible : version {version} (vous utilisez la {APP_VERSION}).")
         self.update_banner.setVisible(True)
+
+    def _set_update_controls(self, enabled):
+        has_installer = updates.installer_asset(self._update_release) is not None
+        self.update_now_btn.setEnabled(enabled and has_installer)
+        self.update_link_btn.setEnabled(enabled)
+        self.update_dismiss_btn.setEnabled(enabled)
+
+    def _start_update_install(self):
+        """Bouton « Mettre à jour maintenant » : télécharge l'installeur de la release."""
+        if self._update_downloading or not self._update_release:
+            return
+        self._update_downloading = True
+        self._set_update_controls(False)
+        self.update_label.setText(f"Téléchargement de la mise à jour {self._update_version}…")
+        worker = _UpdateDownloadWorker(self._update_release, self)
+        self._download_worker = worker
+        worker.progress.connect(self._on_update_progress)
+        worker.done.connect(self._on_update_downloaded)
+        worker.start()
+        log_line(f"Mise à jour {self._update_version} : téléchargement de l'installeur lancé")
+
+    def _on_update_progress(self, done, total):
+        if not self._update_downloading:
+            return
+        if total > 0:
+            percent = min(100, int(done * 100 / total))
+            self.update_label.setText(
+                f"Téléchargement de la mise à jour {self._update_version}… {percent} %")
+        else:
+            self.update_label.setText(
+                f"Téléchargement de la mise à jour {self._update_version}… {done // 1024} Ko")
+
+    def _on_update_downloaded(self, result):
+        if not result.get("ok"):
+            self._update_downloading = False
+            self._set_update_controls(True)
+            message = result.get("message") or "erreur inconnue"
+            self.update_label.setText(f"Mise à jour impossible : {message}")
+            log_line(f"Mise à jour {self._update_version} : échec du téléchargement ({message})")
+            return
+        ok, message = updates.launch_installer(result.get("path"))
+        if not ok:
+            self._update_downloading = False
+            self._set_update_controls(True)
+            self.update_label.setText(f"Mise à jour impossible : {message}")
+            log_line(f"Mise à jour {self._update_version} : {message}")
+            return
+        self.update_label.setText(
+            f"Installation de la version {self._update_version} en cours… "
+            "L'application va se fermer puis se relancer.")
+        self._set_update_controls(False)
+        log_line(f"Mise à jour {self._update_version} : {message}")
+        # laisse le temps de lire le message puis quitte pour de bon ; l'installeur relance l'appli
+        QTimer.singleShot(800, self.request_quit)
 
     def _open_update_page(self):
         if self._update_url:
             QDesktopServices.openUrl(QUrl(self._update_url))
 
     def _dismiss_update(self):
+        if self._update_downloading:
+            return
         if self._update_version:
             self.settings.setValue("updates/dismissed", self._update_version)
         self.update_banner.setVisible(False)
@@ -778,6 +870,12 @@ class MainWindow(QMainWindow):
 
     def request_quit(self):
         """Quitter pour de bon (menu de l'icône de notification ou redémarrage)."""
+        worker = self._download_worker
+        if worker is not None and worker.isRunning():
+            worker.wait(1500)
+            if worker.isRunning():
+                worker.terminate()
+                worker.wait(500)
         self._force_quit = True
         self.close()
         app = QApplication.instance()

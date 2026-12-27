@@ -10,7 +10,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QAbstractItemView, QApplication, QFormLayout, QLineEdit, QSpinBox
 
 from tests.helpers import add_account, make_completed, make_label, make_sale
-from vinted import APP_VERSION, accounts, autosync, services, storage
+from vinted import APP_VERSION, accounts, autosync, services, storage, updates
 from vinted.ui import theme
 
 
@@ -655,6 +655,7 @@ def test_auto_sync_cycle_and_update_banner(ui_app):
         win._on_update_found({"version": "9.9", "url": "https://example.test/release"})
         assert not win.update_banner.isHidden()
         assert "9.9" in win.update_label.text() and APP_VERSION in win.update_label.text()
+        assert not win.update_now_btn.isEnabled(), "pas d'installeur joint : bouton désactivé"
         with mock.patch.object(mw.QDesktopServices, "openUrl") as open_url:
             win._open_update_page()
             assert open_url.call_args[0][0] == QUrl("https://example.test/release")
@@ -664,3 +665,65 @@ def test_auto_sync_cycle_and_update_banner(ui_app):
         assert win.update_banner.isHidden()
         win._force_quit = True
         win.close()
+
+
+def test_update_button_downloads_and_launches_installer(ui_app, tmp_path):
+    import vinted.ui.main_window as mw
+
+    win = mw.MainWindow()
+    win._tray = DummyTray()
+    win.show()
+    setup = tmp_path / "BordereauxVentes-Setup-9.9.exe"
+    setup.write_bytes(b"stub")
+    rel = {"version": "9.9", "url": "https://example.test/release",
+           "assets": [{"name": setup.name, "url": "https://api.github.test/assets/9",
+                       "size": 4, "digest": "sha256:" + "0" * 64}]}
+    win._on_update_found(rel)
+    assert win.update_now_btn.isEnabled() and not win.update_banner.isHidden()
+    with mock.patch.object(updates, "download_update", return_value=str(setup)) as download, \
+            mock.patch.object(updates, "launch_installer",
+                              return_value=(True, "Installation lancée (pid 1).")) as launch, \
+            mock.patch.object(mw.QTimer, "singleShot") as single_shot:
+        win._start_update_install()
+        assert not win.update_now_btn.isEnabled()
+        assert wait_until(ui_app, lambda: launch.called), "l'installeur n'a pas été lancé"
+        ui_app.processEvents()
+    assert download.call_args.args[0] is rel
+    assert launch.call_args.args[0] == str(setup)
+    assert "Installation de la version 9.9" in win.update_label.text()
+    assert "relancer" in win.update_label.text()
+    assert not win.update_now_btn.isEnabled()
+    single_shot.assert_any_call(800, win.request_quit)
+    win._force_quit = True
+    win.close()
+
+
+def test_update_button_failure_shows_message_and_reenables(ui_app, tmp_path):
+    import vinted.ui.main_window as mw
+
+    win = mw.MainWindow()
+    win._tray = DummyTray()
+    win.show()
+    setup = tmp_path / "BordereauxVentes-Setup-9.9.exe"
+    setup.write_bytes(b"stub")
+    rel = {"version": "9.9", "url": "https://example.test/release",
+           "assets": [{"name": setup.name, "url": "https://api.github.test/assets/9",
+                       "size": 4}]}
+    win._on_update_found(rel)
+    with mock.patch.object(updates, "download_update",
+                           side_effect=updates.UpdateError("réseau coupé")):
+        win._start_update_install()
+        assert wait_until(ui_app, lambda: "impossible" in win.update_label.text())
+        ui_app.processEvents()
+    assert "réseau coupé" in win.update_label.text()
+    assert win.update_now_btn.isEnabled() and not win.update_banner.isHidden()
+    with mock.patch.object(updates, "download_update", return_value=str(setup)), \
+            mock.patch.object(updates, "launch_installer",
+                              return_value=(False, "Lancement de l'installeur impossible : refusé")):
+        win._start_update_install()
+        assert wait_until(ui_app, lambda: "refusé" in win.update_label.text())
+        ui_app.processEvents()
+    assert "impossible" in win.update_label.text()
+    assert win.update_now_btn.isEnabled() and not win.update_banner.isHidden()
+    win._force_quit = True
+    win.close()

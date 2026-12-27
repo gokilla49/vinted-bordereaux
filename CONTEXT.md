@@ -20,7 +20,7 @@
 | Comptes mail multiples | `vinted/accounts.py` | collection `accounts`, secrets `data/mail/<compte>/secret`, `public_account`, `upsert_account`, `migrate_secrets()` |
 | Mots de passe (chiffrement) | `vinted/secrets.py` | DPAPI Windows (`CryptProtectData`), format `dpapi:<base64>`, ancien clair lisible, `VINTED_PLAIN_SECRETS=1` |
 | Synchro auto des boîtes mail | `vinted/autosync.py` | réglage `mail_sync` dans `settings.json`, état `data/auto_sync.json`, `auto_sync_due()` |
-| Vérification de mise à jour | `vinted/updates.py` | dernière release GitHub (dépôt privé → jeton `gh`/`GH_TOKEN`), `is_newer`, `check_for_update` |
+| Mise à jour | `vinted/updates.py` | dernière release GitHub (dépôt privé → jeton `gh`/`GH_TOKEN`), `is_newer`, `check_for_update`, `latest_release` (assets), `installer_asset`, `download_update` (téléchargement en flux + vérification SHA-256/taille), `launch_installer` (`/SILENT`) |
 | Ventes, statuts, catégories | `vinted/sales.py` | `LAB_*`, `STATUS_*`, `label_categories`, `sale_statuses`, `label_dt` |
 | Transporteurs, suivi de colis | `vinted/tracking.py` | `CARRIERS`, laposte/Vinted Go, `tracking_refresh` |
 | Suivi automatique en fond + réglage | `vinted/autotracking.py` | cycle horaire, `auto_tracking_config_set`, état dans `data/auto_tracking.json` |
@@ -61,8 +61,15 @@
     manuelles) ; si du nouveau → statut + notification tray « Nouveautés Vinted », sinon silencieux.
   - **Mise à jour** : bannière dans la fenêtre si `updates.check_for_update()` trouve une release
     plus récente (thread, 2,5 s après le démarrage ; ignorée en `offscreen` ou
-    `VINTED_NO_UPDATE_CHECK=1`) ; « Voir la version » ouvre la release, « Plus tard » mémorise la
-    version ignorée dans `QSettings` (`updates/dismissed`). Dépôt privé → jeton `gh auth token`.
+    `VINTED_NO_UPDATE_CHECK=1`) ; bouton **« Mettre à jour maintenant »** (actif si la release
+    contient l'installeur `BordereauxVentes-Setup-<version>.exe`) : téléchargement de l'asset en
+    tâche de fond (`_UpdateDownloadWorker`, progression en %, `updates.download_update` avec
+    vérification SHA-256 et taille), puis lancement silencieux de l'installeur
+    (`/SILENT /CLOSEAPPLICATIONS /NORESTART /SUPPRESSMSGBOXES`) et fermeture de l'application ;
+    l'installeur la relance (entrée `[Run]` `skipifnotsilent` dans `installer.iss`). En cas
+    d'échec (pas d'installeur joint, réseau, empreinte), message dans la bannière et boutons
+    réactivés. « Voir la version » ouvre la release, « Plus tard » mémorise la version ignorée
+    dans `QSettings` (`updates/dismissed`). Dépôt privé → jeton `gh auth token`.
   - **Liste des bordereaux virtualisée** : `QListView` + modèle plat (éléments `category`,
     `group`, `row`, `empty`) + délégué qui peint et teste les clics ; `set_query`/`set_sort`/
     `set_rows` ne reconstruisent qu'une liste Python (ms), aucun widget par ligne.
@@ -157,6 +164,9 @@ powershell -NoProfile -File packaging\build.ps1
   d'édition encadrées visibles même sur la ligne sélectionnée (`_FieldDelegate`) et édition au
   clic simple. Tests : 29 pytest verts (dont débordement Réglages, pixels fond/champ).
   Tests isolés avec QSettings en INI temporaire (`conftest.py`).
+  **Mise à jour en un clic** : bouton « Mettre à jour maintenant » dans la bannière → télécharge
+  l'installeur de la dernière release GitHub (asset, SHA-256 vérifié, progression), le lance en
+  silencieux puis se ferme ; l'installeur relance l'application. Tests : 37 pytest verts.
 - **v3.3 : application 100 % native, plan complet (phases 0 à 7), palette Vinted classique +
   améliorations 2, 3, 11, 13, 14, 16** — synchro auto des boîtes mail (Réglages, état
   `auto_sync.json`), rapprochement vente ↔ bordereau par montant de finalisation, bannière de
