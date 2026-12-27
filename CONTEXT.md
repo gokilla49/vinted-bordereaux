@@ -192,7 +192,17 @@ powershell -NoProfile -File packaging\build.ps1
 - Corrections notables : imports manquants réparés dans `autotracking.py` (`db_load`/`db_save`)
   et `sales.py` (`parsedate_to_datetime`), preset iCloud, coûts nullables, résumé de synchro
   qui n'est plus écrasé par la barre d'état.
-- **Release GitHub v3.6 publiée** (27/12/2026, « Latest ») :
+- **Release GitHub v3.7 publiée** (27/12/2026, « Latest ») :
+  https://github.com/gokilla49/vinted-bordereaux/releases/tag/v3.7 — asset
+  `BordereauxVentes-Setup-3.7.exe` (61 165 789 octets, SHA-256
+  `945D11567456FE7C32337F1815129913BBE49DB16C872D261F9B2D041B8C818A`), tag `v3.7` sur le commit
+  `3be7bc9`. Contenu : mise à jour en un clic (bouton « Mettre à jour maintenant », téléchargement
+  vérifié de l'installeur de la release, installation silencieuse et relance automatique),
+  38 tests pytest verts, CI verte (run `52183359668`), build PyInstaller + Inno Setup 7 et smoke
+  test de l'exe OK, asset retéléchargé depuis GitHub et SHA-256 vérifié. La v3.6 ne contient pas
+  le bouton : le passage 3.6 → 3.7 se fait avec l'installeur 3.7 ; la mise à jour en un clic sert
+  à partir de la v3.7.
+- **Release GitHub v3.6 publiée** (27/12/2026) :
   https://github.com/gokilla49/vinted-bordereaux/releases/tag/v3.6 — asset
   `BordereauxVentes-Setup-3.6.exe` (61 164 264 octets, SHA-256
   `CCE764284C0CA2BD46381FAE9858AAF291D39CAE16DD6C361A07FE69CCC7471B`), tag `v3.6` sur le commit
