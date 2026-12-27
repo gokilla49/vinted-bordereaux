@@ -24,17 +24,18 @@
 | Ventes, statuts, catégories | `vinted/sales.py` | `LAB_*`, `STATUS_*`, `label_categories`, `sale_statuses`, `label_dt` |
 | Transporteurs, suivi de colis | `vinted/tracking.py` | `CARRIERS`, laposte/Vinted Go, `tracking_refresh` |
 | Suivi automatique en fond + réglage | `vinted/autotracking.py` | cycle horaire, `auto_tracking_config_set`, état dans `data/auto_tracking.json` |
-| Fenêtre native | `vinted/ui/main_window.py` | fenêtre, **barre latérale** (`sidebar.py`) + barre supérieure responsive (menu ⋯ en étroit), page Bordereaux (toolbar 2 rangées, chips de catégories cliquables via `flow_layout.py`), tray, instance unique (`data/app.lock`), suivi auto annoncé, synchro auto des mails (`_maybe_auto_sync`), bannière « mise à jour disponible », raccourcis clavier, journal, `run()` |
+| Impression des bordereaux | `vinted/printing.py` | **10 × 15 cm** : `available_printers`/`resolve_printer` (choix enregistré, sinon imprimante d'étiquettes type « Y41BT Label », sinon défaut Windows), rendu des PDF avec `pypdfium2`, recadrage des marges blanches (`content_bbox`, seuil 245), ajustement centré sur une page 100 × 150 mm, filigrane gris clair du nom d'article (7 pt, bas gauche, 2,5 mm, texte tronqué), impression `QPrinter` (QtPrintSupport, un bordereau par page), `output_path` pour écrire un PDF de contrôle ; `LABEL_DPI = 300` (le pilote Y41BT est à 203 dpi) |
+| Fenêtre native | `vinted/ui/main_window.py` | fenêtre, **barre latérale** (`sidebar.py`) + barre supérieure responsive (menu ⋯ en étroit), page Bordereaux (toolbar 2 rangées, chips de catégories cliquables via `flow_layout.py`, bouton **Imprimer (n)** à côté de Fusionner), tray, instance unique (`data/app.lock`), suivi auto annoncé, synchro auto des mails (`_maybe_auto_sync`), bannière « mise à jour disponible », raccourcis clavier, journal, `run()` |
 | Barre latérale / flux | `vinted/ui/sidebar.py`, `flow_layout.py` | nav teal dégradée (étendue 226 px / icônes 68 px ; repli dès que la barre supérieure ne tient plus : `width < 1080` ou `width - 226 < TOPBAR_MIN 1030` ≈ 1256 px), `FlowLayout` (retour à la ligne des chips) |
 | Liste des bordereaux | `vinted/ui/labels_view.py` | **virtualisée** : `_LabelsModel` (modèle plat catégorie → groupe → ligne) + `LabelDelegate` (peinture QPainter + hit-test : case, boutons à icônes, lien, fusion de groupe) ; mode ligne (≥ 760 px) ↔ carte 2 étages (< 760 px) ↔ boutons icônes seules (< 520 px) ; liseré de catégorie, pills, états vides illustrés ; filtre catégorie, recherche, tri, compact |
 | Page Ventes & bénéfices | `vinted/ui/sales_page.py` | KPI, période/granularité (FlowLayout), tableau éditable (cases coût/date dessinées par `_FieldDelegate`, visibles même sur une ligne sélectionnée, clic simple pour éditer), filtres, « À savoir », export CSV ; responsive : KPI 5/3/2 colonnes, graphiques et insights 2→1 colonne, colonnes secondaires masquées < 780 px |
 | Graphiques natifs | `vinted/ui/charts.py` | `BarChart`, `LineChart`, `DonutChart` (QPainter) |
 | Vignettes photos | `vinted/ui/photos.py` | `PhotoCache` (réseau asynchrone + cache `data/photos/`), `Thumb`, `rounded_pixmap` ; le délégué de la liste et la page Ventes dessinent via le cache |
-| Dialogues | `vinted/ui/settings_dialog.py`, `tracking_dialog.py`, `toast.py` | réglages en cartes (boîte mail, suivi auto, synchro auto, maintenance) + liste des boîtes en cartes ; dialogue dimensionné à l'écran disponible à l'ouverture, 1 colonne < 860 px, formulaire qui ne déborde jamais horizontalement (rangées en FlowLayout, `WrapLongRows` en étroit) ; suivi d'un colis en cartes à icônes (« Copier », « Ouvrir + marquer envoyé ») ; toast flottant de confirmation |
-| Synchro IMAP, actions | `vinted/ui/sync.py`, `actions.py` | `sync_all`, marquer envoyé, suivi, suppression, fusion PDF, import `.eml`, relance |
+| Dialogues | `vinted/ui/settings_dialog.py`, `tracking_dialog.py`, `toast.py` | réglages en cartes (boîte mail, suivi auto, synchro auto, **Impression des bordereaux** : imprimante + filigrane, maintenance) + liste des boîtes en cartes ; dialogue dimensionné à l'écran disponible à l'ouverture, 1 colonne < 860 px, formulaire qui ne déborde jamais horizontalement (rangées en FlowLayout, `WrapLongRows` en étroit) ; suivi d'un colis en cartes à icônes (« Copier », « Ouvrir + marquer envoyé ») ; toast flottant de confirmation |
+| Synchro IMAP, actions | `vinted/ui/sync.py`, `actions.py` | `sync_all`, marquer envoyé, suivi, suppression, fusion PDF, `print_labels` (bordereaux → PDF + article → `printing.print_labels`), import `.eml`, relance |
 | Thème | `vinted/ui/theme.py` | palette v2 « Vinted affirmé » (fond `#eef5f5`, carte `#ffffff`, encre `#0e2226`, gris `#42565a`, teal `#007782`, aqua `#00bfae`, ambre `#ffb000`, sidebar `#006b75`/`#00808c`, palette graphiques ardoise/teal), thème sombre équivalent, police de base 11 pt, QSS v2 (cartes radius 14, boutons dégradés, sidebar, `accountList`, `events`), icônes dessinées `icon`/`icon_pixmap`, `add_shadow` |
 | Empaquetage | `packaging/` | `BordereauxVentes.spec`, `installer.iss` (3.7), `build.ps1` |
-| Tests versionnés + CI | `tests/`, `.github/workflows/tests.yml` | pytest : `test_data.py`, `test_secrets.py`, `test_autosync.py`, `test_updates.py`, `test_ui.py` (Qt offscreen), `test_smoke.py` (lancement réel) ; `conftest.py` isole `VINTED_DATA`/QSettings ; CI `windows-latest` sur push/PR |
+| Tests versionnés + CI | `tests/`, `.github/workflows/tests.yml` | pytest : `test_data.py`, `test_secrets.py`, `test_autosync.py`, `test_updates.py`, `test_printing.py` (sélection d'imprimante, rendu 10 × 15 cm, filigrane, sortie PDF, action), `test_ui.py` (Qt offscreen, dont bouton Imprimer et carte Réglages), `test_smoke.py` (lancement réel) ; `conftest.py` isole `VINTED_DATA`/QSettings ; CI `windows-latest` sur push/PR |
 | Ressources | `static/` | `icon.ico`, `icon.png` uniquement |
 
 ## 3. Fonctionnement (l'essentiel)
@@ -73,6 +74,17 @@
   - **Liste des bordereaux virtualisée** : `QListView` + modèle plat (éléments `category`,
     `group`, `row`, `empty`) + délégué qui peint et teste les clics ; `set_query`/`set_sort`/
     `set_rows` ne reconstruisent qu'une liste Python (ms), aucun widget par ligne.
+  - **Impression des bordereaux sélectionnés** : bouton **Imprimer (n)** dans la barre d'outils
+    (activé dès qu'au moins un bordereau est coché), `MainWindow._print_ids` lit QSettings
+    `printing/printer` et `printing/watermark`, puis `actions.print_labels` transmet à
+    `printing.print_labels` le PDF et le nom d'article de chaque bordereau. Rendu `pypdfium2` à
+    300 dpi, marges blanches recadrées (une page A4 avec un bordereau dans un coin est
+    agrandie pour remplir l'étiquette), page **100 × 150 mm** via `QPrinter` (QtPrintSupport) et
+    son pilote Windows, un bordereau par page ; filigrane = nom d'article en 7 pt gris clair
+    semi-transparent en bas à gauche (2,5 mm des bords, tronqué si trop long). Carte
+    **Réglages → Impression des bordereaux** : file d'impression (défaut « Automatique » =
+    préfère une imprimante d'étiquettes, sinon défaut Windows) et case de filigrane, écrites
+    immédiatement dans QSettings. Les bordereaux sans PDF sont ignorés et signalés.
 - **Page Bordereaux** : 6 catégories (`A_ENVOYER_URGENT` < 48 h, `A_ENVOYER`, `EN_TRANSIT`,
   `LIVRE`, `TERMINE`, `ANNULE`) ; preuve d'envoi : marquage manuel > suivi transporteur >
   échéance dépassée. Chips « expiré / bientôt », lien de suivi cliquable, fusion par groupe
@@ -115,7 +127,8 @@ powershell -NoProfile -File packaging\build.ps1
 ```
 - Programme : `dist\BordereauxVentes\BordereauxVentes.exe`
 - Installeur : `packaging\Output\BordereauxVentes-Setup-3.7.exe` (par utilisateur, sans admin)
-- Dépendances : `pypdf`, `PySide6-Essentials`, `pyinstaller` (voir `requirements.txt`) ;
+- Dépendances : `pypdf`, `pypdfium2` (rendu des PDF pour l'impression), `PySide6-Essentials`
+  (dont QtPrintSupport), `pyinstaller` (voir `requirements.txt`) ;
   tests : `pytest>=8.0,<9` (`requirements-dev.txt` — pytest 9 plante avec Python 3.10.0).
   `.venv/` local est ignoré par git ; Inno Setup 7 : `%LOCALAPPDATA%\Programs\Inno Setup 7\ISCC.exe`.
 - Tests versionnés : `python -m pytest -q` depuis la racine (config `pytest.ini`,
@@ -157,6 +170,15 @@ powershell -NoProfile -File packaging\build.ps1
   stylée, cases à cocher personnalisées (QSS + délégué de la liste des bordereaux), champs
   avec états survol/focus, listes et barres de défilement plus douces. Icônes PNG générées
   dans `data/cache/icones/` selon la palette (`theme._icons`).
+- **Après la v3.7 (non publié, version laissée à 3.7 en attendant la release)** : **impression
+  des bordereaux cochés en 10 × 15 cm** sur imprimante d'étiquettes (testée avec la file
+  « Y41BT Label » / pilote LabelPrinter), filigrane discret du nom d'article en bas à gauche,
+  choix de l'imprimante et du filigrane dans **Réglages → Impression des bordereaux**, bouton
+  **Imprimer (n)** dans la barre d'outils. Rendu PDF par `pypdfium2` (ajouté à
+  `requirements.txt`, récupéré par PyInstaller via les hooks `pypdfium2`/`pypdfium2_raw`),
+  `QPrinter` + `PySide6.QtPrintSupport`. Tests : **45 pytest verts** (7 nouveaux :
+  `tests/test_printing.py` + 2 dans `test_ui.py`), CI à vérifier. Exécutable, installeur et
+  release v3.8 **non construits** (à faire uniquement sur demande explicite).
 - **v3.7 (27/12/2026)** : **mise à jour en un clic** — bouton « Mettre à jour maintenant » dans la
   bannière → télécharge l'installeur de la dernière release GitHub (asset, progression, taille et
   SHA-256 vérifiés), le lance en mode silencieux puis l'application se ferme ; l'installeur

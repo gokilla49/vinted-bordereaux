@@ -3,6 +3,7 @@
 Application Windows **native** (PySide6) qui lit tes mails Vinted (ou des `.eml` que tu déposes) :
 
 - **Bordereaux** : récupère le PDF joint, l'associe à l'article (avec sa photo), regroupe les bordereaux d'un même article et les fusionne en un PDF.
+- **Impression des bordereaux** : coche un ou plusieurs bordereaux puis clique sur **Imprimer** dans la barre d'outils : ils sont envoyés un par page en **10 × 15 cm** sur l'imprimante d'étiquettes (par exemple la file Windows « Y41BT Label »), avec le **nom de l'article** en tout petit en filigrane gris clair en bas de l'étiquette. L'imprimante et le filigrane se règlent dans **Réglages → Impression des bordereaux** (voir la section dédiée ci-dessous).
 - **Suivi de colis** : le transporteur est déduit du n° de suivi (Colissimo, Chronopost, Mondial Relay, Vinted Go…) et son service public est interrogé — sans compte ni clé — pour savoir si le colis est parti. Un bordereau peut aussi être marqué **« envoyé » à la main** (bouton), et son n° de suivi corrigé ; le bouton « Copier » copie le n° de suivi. Pour les transporteurs sans suivi public (Mondial Relay, GLS, DPD…), **« Ouvrir + marquer envoyé »** ouvre la page du transporteur et marque le colis envoyé en un clic. Dès que le colis est parti, la commande passe dans « En transit » / « Livré ».
   **La vérification tourne toute seule** : au démarrage de l'appli puis à l'intervalle choisi (60 min par défaut), sans navigateur ouvert ; la liste se met à jour et annonce les colis détectés comme partis (barre d'état et notification). Réglable dans **Réglages → Suivi automatique des colis** (ou `data/settings.json` : `"tracking": {"auto": true, "interval_min": 60}`). Le bouton « Vérifier les suivis » force un passage.
 - **Ventes & bénéfices** : lit les mails « Ton article s'est vendu ! » (prix, date, photo). Tu saisis tes coûts (achat, livraison, autres) et l'appli calcule bénéfices, marge, graphiques et statistiques (rythme, meilleur jour, délais…). Seules les ventes **confirmées** (« La transaction est finalisée ») entrent dans le chiffre d'affaires. Export CSV (compatible Excel FR).
@@ -131,6 +132,28 @@ Le bouton **Réglages → Maintenance → Redémarrer l'application** relance pr
 est écrit dans `data/app.log`. Si le redémarrage échoue, relance `python app.py` dans le dossier.
 
 Sans IMAP, tu peux glisser des fichiers `.eml` dans la fenêtre ou utiliser **Ajouter des .eml**.
+
+## Imprimer les bordereaux sur une imprimante d'étiquettes (10 × 15 cm)
+
+1. Branche l'imprimante d'étiquettes en USB et installe son pilote Windows (pour la Y41BT :
+   `LabelPrinter-Windows-Driver-Latest`, qui crée la file **« Y41BT Label »**). Une imprimante
+   déclarée en Bluetooth sur Windows fonctionne de la même façon : elle apparaît comme une file.
+2. Dans **Réglages → Impression des bordereaux**, choisis l'imprimante — par défaut
+   « Automatique » préfère une imprimante d'étiquettes (Y41BT Label, Dymo, Brother QL, Zebra…)
+   puis l'imprimante par défaut de Windows. L'option « Nom de l'article en filigrane discret sur
+   chaque bordereau » est cochée d'origine.
+3. Page **Bordereaux**, coche les bordereaux voulus puis clique sur **Imprimer (n)**.
+   Chaque bordereau part sur une page de **100 × 150 mm**, un bordereau par page, débarrassé de
+   ses marges blanches (un bordereau imprimé sur une feuille A4 est recadré et agrandi pour
+   remplir l'étiquette). Le nom de l'article est ajouté en bas à gauche, en tout petit et en gris
+   clair, pour ne gêner ni les codes-barres ni les mentions du transporteur.
+4. L'impression est envoyée directement au pilote Windows (aucune fenêtre de dialogue) ; un
+   message confirme le nombre de bordereaux envoyés. Les bordereaux sans PDF lisible sont ignorés
+   avec un message.
+
+Le choix de l'imprimante et du filigrane est mémorisé par utilisateur (réglages Qt de
+l'application) ; il ne dépend pas du dossier `data/`. À l'installation, `pip install -r
+requirements.txt` installe aussi `pypdfium2` (rendu des PDF en images avant impression).
 
 ## Données
 

@@ -32,8 +32,9 @@ de commit en local sans push, et ne pas attendre la fin d'une série de modifica
     vrai `data/`), interface en `QT_QPA_PLATFORM=offscreen`, `QSettings` et états remis à zéro
     entre chaque test, vérification de mise à jour désactivée.
   - Toute correction ou fonctionnalité = **un test ajouté ou mis à jour dans le même commit**
-    (tests du noyau dans `test_data.py`, `test_secrets.py`, `test_autosync.py`,
-    `test_updates.py` ; interface et fenêtre dans `test_ui.py` ; lancement réel dans `test_smoke.py`).
+     (tests du noyau dans `test_data.py`, `test_secrets.py`, `test_autosync.py`,
+     `test_updates.py`, impression dans `test_printing.py` ; interface et fenêtre dans `test_ui.py` ;
+     lancement réel dans `test_smoke.py`).
   - Ne jamais supprimer ni affaiblir un test pour faire passer un commit : corriger le code.
   - Dépendances de test : `pip install -r requirements-dev.txt` (pytest 8.x — pytest 9 plante
     avec Python 3.10.0).
