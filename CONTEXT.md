@@ -171,14 +171,19 @@ powershell -NoProfile -File packaging\build.ps1
   avec états survol/focus, listes et barres de défilement plus douces. Icônes PNG générées
   dans `data/cache/icones/` selon la palette (`theme._icons`).
 - **Après la v3.7 (non publié, version laissée à 3.7 en attendant la release)** : **impression
-  des bordereaux cochés en 10 × 15 cm** sur imprimante d'étiquettes (testée avec la file
-  « Y41BT Label » / pilote LabelPrinter), filigrane discret du nom d'article en bas à gauche,
-  choix de l'imprimante et du filigrane dans **Réglages → Impression des bordereaux**, bouton
-  **Imprimer (n)** dans la barre d'outils. Rendu PDF par `pypdfium2` (ajouté à
-  `requirements.txt`, récupéré par PyInstaller via les hooks `pypdfium2`/`pypdfium2_raw`),
-  `QPrinter` + `PySide6.QtPrintSupport`. Tests : **45 pytest verts** (7 nouveaux :
-  `tests/test_printing.py` + 2 dans `test_ui.py`), CI à vérifier. Exécutable, installeur et
-  release v3.8 **non construits** (à faire uniquement sur demande explicite).
+  des bordereaux cochés en 10 × 15 cm** sur imprimante d'étiquettes, filigrane discret du nom
+  d'article en bas à gauche, choix de l'imprimante et du filigrane dans **Réglages → Impression
+  des bordereaux**, bouton **Imprimer (n)** dans la barre d'outils. Rendu PDF par `pypdfium2`
+  (ajouté à `requirements.txt`, récupéré par PyInstaller via les hooks
+  `pypdfium2`/`pypdfium2_raw`), `QPrinter` + `PySide6.QtPrintSupport`. Tests : **45 pytest
+  verts** (7 nouveaux : `tests/test_printing.py` + 2 dans `test_ui.py`), CI verte : run
+  `52190380048` sur le commit `5970be6` (fonctionnalité) et `52190636671` sur `47bf40f` (docs).
+  Recette réelle du 28/12/2026 : une étiquette synthétique de test (« BORDEREAU DE TEST »,
+  aucune donnée client) a été envoyée par `printing.print_labels` à la file Windows
+  **« Y41BT Label »** (pilote LabelPrinter 1.1.3.1, USB001, format du ticket 100 × 150 mm,
+  203 dpi) : `True, « 1 bordereau(x) envoyé(s) à "Y41BT Label". », 1 page`, file vide et
+  imprimante « Normal » après 3 s. Exécutable, installeur et release v3.8 **non construits**
+  (à faire uniquement sur demande explicite).
 - **v3.7 (27/12/2026)** : **mise à jour en un clic** — bouton « Mettre à jour maintenant » dans la
   bannière → télécharge l'installeur de la dernière release GitHub (asset, progression, taille et
   SHA-256 vérifiés), le lance en mode silencieux puis l'application se ferme ; l'installeur
