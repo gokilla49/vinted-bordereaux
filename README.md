@@ -12,7 +12,7 @@ Elle ne se connecte jamais à ton compte Vinted : uniquement à ta boîte mail (
 
 ## Installer l'application (Windows 10 22H2 / 11)
 
-1. Double-clique sur **`BordereauxVentes-Setup-3.6.exe`**.
+1. Double-clique sur **`BordereauxVentes-Setup-3.7.exe`**.
 2. Suis l'assistant (aucun droit administrateur demandé, installation pour ton compte).
    Tu peux cocher « raccourci sur le Bureau » et « démarrer avec Windows ».
 3. Lance **Bordereaux & Ventes** depuis le raccourci : la fenêtre s'ouvre, comme n'importe
@@ -29,7 +29,7 @@ colis parti rouvre aussi la fenêtre. Les erreurs sont journalisées dans `data/
 **Raccourcis clavier** : `F5` synchroniser · `Ctrl+F` aller à la recherche (page Bordereaux) ·
 `Échap` effacer la recherche (page Bordereaux) · `Ctrl+Q` quitter pour de bon.
 
-**Interface (v3.6)** : refonte « Vinted affirmé » — barre latérale de navigation (Bordereaux,
+**Interface (v3.7)** : refonte « Vinted affirmé » — barre latérale de navigation (Bordereaux,
 Ventes & bénéfices, Réglages), cartes à ombres douces, boutons et titres à icônes dessinées,
 notifications discrètes en bas de fenêtre après chaque action. La fenêtre s'adapte de **760 × 560**
 à un grand écran : sous ~1250 px la barre latérale se replie en icônes, la liste des bordereaux
@@ -76,10 +76,13 @@ de N secondes, pour les tests), `VINTED_NO_TRAY=1` (désactive l'icône de notif
 (mots de passe des boîtes en clair, pour un dossier `data/` partagé entre plusieurs PC).
 
 **Mises à jour** : au démarrage, l'application compare sa version à la dernière release GitHub
-du dépôt et affiche un bandeau « Mise à jour disponible » avec un lien vers la release
-(« Voir la version », ou « Plus tard » pour ne plus être relancé pour cette version). Le dépôt
-étant privé, la lecture passe par le jeton de GitHub CLI (`gh auth token`) ou les variables
-`GH_TOKEN` / `GITHUB_TOKEN` ; sans jeton ou sans réseau, la vérification est simplement ignorée.
+du dépôt et affiche un bandeau « Mise à jour disponible » avec un bouton **« Mettre à jour
+maintenant »** : l'installeur de la release est téléchargé (progression en %, empreinte SHA-256
+vérifiée), lancé en mode silencieux, puis l'application se ferme et se relance automatiquement
+dans la nouvelle version. « Voir la version » ouvre la release sur GitHub, « Plus tard » ne plus
+être relancé pour cette version. Le dépôt étant privé, la lecture passe par le jeton de GitHub
+CLI (`gh auth token`) ou les variables `GH_TOKEN` / `GITHUB_TOKEN` ; sans jeton ou sans réseau,
+la vérification est simplement ignorée.
 
 ## Reconstruire l'exécutable et l'installeur
 
@@ -88,7 +91,7 @@ powershell -NoProfile -File packaging\build.ps1
 ```
 
 - `dist\BordereauxVentes\BordereauxVentes.exe` : le programme (mode « dossier », démarrage rapide).
-- `packaging\Output\BordereauxVentes-Setup-3.6.exe` : l'installeur à distribuer.
+- `packaging\Output\BordereauxVentes-Setup-3.7.exe` : l'installeur à distribuer.
 
 Prérequis sur la machine de compilation : `pip install -r requirements.txt` (inclut PyInstaller)
 et Inno Setup 7. Le script utilise automatiquement `.venv\Scripts\python.exe` s'il existe.

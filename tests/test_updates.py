@@ -208,3 +208,13 @@ def test_launch_installer_silent_and_missing_file(tmp_path):
     assert popen.call_args[1]["stdin"] is updates.subprocess.DEVNULL
     ok, message = updates.launch_installer(str(tmp_path / "absent.exe"))
     assert not ok and "introuvable" in message
+
+
+def test_app_version_matches_installer():
+    from pathlib import Path
+
+    from vinted import APP_VERSION
+
+    root = Path(__file__).resolve().parents[1]
+    iss = (root / "packaging" / "installer.iss").read_text(encoding="utf-8")
+    assert f'#define AppVersion "{APP_VERSION}"' in iss
