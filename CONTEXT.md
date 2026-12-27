@@ -150,7 +150,7 @@ powershell -NoProfile -File packaging\build.ps1
   stylée, cases à cocher personnalisées (QSS + délégué de la liste des bordereaux), champs
   avec états survol/focus, listes et barres de défilement plus douces. Icônes PNG générées
   dans `data/cache/icones/` selon la palette (`theme._icons`).
-- **Correctifs post-v3.5 (27/12/2026)** : dialogue Réglages ouvert à une taille qui tient dans
+- **v3.6 (27/12/2026)** : dialogue Réglages ouvert à une taille qui tient dans
   l'écran et sans débordement horizontal (colonnes/étiquettes adaptatives, boutons en flux,
   colonne unique < 860 px) ; carte « Meilleurs articles » sur fond de carte (widget hôte
   transparent, plus de rectangle sombre à angles carrés) ; tableau « Mes ventes » avec cases
@@ -180,6 +180,13 @@ powershell -NoProfile -File packaging\build.ps1
 - Corrections notables : imports manquants réparés dans `autotracking.py` (`db_load`/`db_save`)
   et `sales.py` (`parsedate_to_datetime`), preset iCloud, coûts nullables, résumé de synchro
   qui n'est plus écrasé par la barre d'état.
+- **Release GitHub v3.6 publiée** (27/12/2026, « Latest ») :
+  https://github.com/gokilla49/vinted-bordereaux/releases/tag/v3.6 — asset
+  `BordereauxVentes-Setup-3.6.exe` (61 164 264 octets, SHA-256
+  `CCE764284C0CA2BD46381FAE9858AAF291D39CAE16DD6C361A07FE69CCC7471B`), tag `v3.6` sur le commit
+  `cd019cf`. Contenu : les trois correctifs UI ci-dessus (Réglages, carte « Meilleurs
+  articles », champs d'édition des ventes), 29 tests, CI verte. Build PyInstaller +
+  Inno Setup 7, smoke test de l'exe OK.
 - **Release GitHub v3.1** (26/12/2026) : https://github.com/gokilla49/vinted-bordereaux/releases/tag/v3.1
   — installeur `BordereauxVentes-Setup-3.1.exe` (look d'avant la palette Vinted).
 - **Release GitHub v3.5 publiée** (26/12/2026, « Latest ») :
