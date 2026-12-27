@@ -12,7 +12,7 @@ Elle ne se connecte jamais à ton compte Vinted : uniquement à ta boîte mail (
 
 ## Installer l'application (Windows 10 22H2 / 11)
 
-1. Double-clique sur **`BordereauxVentes-Setup-3.5.exe`**.
+1. Double-clique sur **`BordereauxVentes-Setup-3.6.exe`**.
 2. Suis l'assistant (aucun droit administrateur demandé, installation pour ton compte).
    Tu peux cocher « raccourci sur le Bureau » et « démarrer avec Windows ».
 3. Lance **Bordereaux & Ventes** depuis le raccourci : la fenêtre s'ouvre, comme n'importe
@@ -29,7 +29,7 @@ colis parti rouvre aussi la fenêtre. Les erreurs sont journalisées dans `data/
 **Raccourcis clavier** : `F5` synchroniser · `Ctrl+F` aller à la recherche (page Bordereaux) ·
 `Échap` effacer la recherche (page Bordereaux) · `Ctrl+Q` quitter pour de bon.
 
-**Interface (v3.5)** : refonte « Vinted affirmé » — barre latérale de navigation (Bordereaux,
+**Interface (v3.6)** : refonte « Vinted affirmé » — barre latérale de navigation (Bordereaux,
 Ventes & bénéfices, Réglages), cartes à ombres douces, boutons et titres à icônes dessinées,
 notifications discrètes en bas de fenêtre après chaque action. La fenêtre s'adapte de **760 × 560**
 à un grand écran : sous ~1250 px la barre latérale se replie en icônes, la liste des bordereaux
@@ -37,6 +37,8 @@ passe en cartes à deux étages, les KPI et graphiques de la page Ventes se réo
 colonnes secondaires du tableau s'effacent ; les Réglages s'ouvrent à la taille de l'écran
 disponible et passent en une colonne sous 860 px, sans contenu coupé à droite.
 Le format des mails et la base de données sont inchangés (mise à jour sans perte).
+La v3.6 corrige aussi le fond de la carte « Meilleurs articles » et rend les cases d'édition
+des coûts et de la date de mise en vente visibles même sur une ligne sélectionnée.
 
 **Thème** : l'interface suit le thème clair/sombre de Windows — palette Vinted v2 (fond teinté
 `#eef5f5`, teal `#007782` / aqua `#00bfae`, ambre `#ffb000` en clair ; anthracite et teal clair en
@@ -86,7 +88,7 @@ powershell -NoProfile -File packaging\build.ps1
 ```
 
 - `dist\BordereauxVentes\BordereauxVentes.exe` : le programme (mode « dossier », démarrage rapide).
-- `packaging\Output\BordereauxVentes-Setup-3.5.exe` : l'installeur à distribuer.
+- `packaging\Output\BordereauxVentes-Setup-3.6.exe` : l'installeur à distribuer.
 
 Prérequis sur la machine de compilation : `pip install -r requirements.txt` (inclut PyInstaller)
 et Inno Setup 7. Le script utilise automatiquement `.venv\Scripts\python.exe` s'il existe.
