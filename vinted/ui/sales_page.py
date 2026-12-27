@@ -9,10 +9,12 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, QUrl
-from PySide6.QtGui import QColor, QDesktopServices, QIcon
-from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QFileDialog, QFrame, QGridLayout,
-                               QHBoxLayout, QHeaderView, QLabel, QMessageBox, QPushButton,
-                               QScrollArea, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPainter, QPen
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QFileDialog, QFrame,
+                               QGridLayout, QHBoxLayout, QHeaderView, QLabel, QMessageBox,
+                               QPushButton, QScrollArea, QStyle, QStyledItemDelegate,
+                               QStyleOptionViewItem, QTableWidget, QTableWidgetItem, QVBoxLayout,
+                               QWidget)
 
 from vinted import sales, services
 from vinted.storage import CONFIRM_DELAY_DAYS, db_load, db_save
@@ -128,6 +130,52 @@ def _seg_buttons(parent, items, on_pick, current):
         row.addWidget(b)
         buttons[value] = b
     return row, buttons, group
+
+
+class _FieldDelegate(QStyledItemDelegate):
+    """Cellules éditables dessinées comme de vrais champs (bordure + fond carte).
+
+    Le style global ``QTableWidget::item:selected`` repeint la ligne sélectionnée : sans ce
+    délégué, les cases de coût/date vides disparaissaient dans le bandeau de sélection.
+    """
+
+    def __init__(self, parent=None, align=Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+                 placeholder=""):
+        super().__init__(parent)
+        self.align = align
+        self.placeholder = placeholder
+        self.colors = theme.palette()
+
+    def paint(self, painter, option, index):
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        text = opt.text
+        opt.text = ""
+        style = opt.widget.style() if opt.widget is not None else QApplication.style()
+        style.drawControl(QStyle.ControlElement.CE_ItemViewItem, opt, painter, opt.widget)
+
+        c = self.colors
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        field = QRectF(option.rect.adjusted(5, 7, -5, -7))
+        hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
+        painter.setBrush(QColor(c["card"]))
+        painter.setPen(QPen(QColor(c["accent"] if hovered else c["line"]), 1))
+        painter.drawRoundedRect(field.adjusted(0.5, 0.5, -0.5, -0.5), 8, 8)
+        painter.setFont(option.font)
+        if text:
+            painter.setPen(QColor(c["text"]))
+            shown = text
+        else:
+            painter.setPen(QColor(c["muted"]))
+            shown = self.placeholder
+        if shown:
+            painter.drawText(field.adjusted(8, 0, -8, 0), int(self.align), shown)
+        painter.restore()
+
+    def sizeHint(self, option, index):
+        size = super().sizeHint(option, index)
+        return QSize(max(size.width(), 64), size.height())
 
 
 class SalesPage(QWidget):
@@ -253,6 +301,7 @@ class SalesPage(QWidget):
 
         # ----- meilleurs articles + ventes par heure (grille adaptative) -----
         self.top_box = QWidget()
+        self.top_box.setStyleSheet("background: transparent;")
         self.top_lay = QVBoxLayout(self.top_box)
         self.top_lay.setContentsMargins(0, 0, 0, 0)
         self.top_lay.setSpacing(6)
@@ -301,7 +350,15 @@ class SalesPage(QWidget):
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.DoubleClicked
-                                   | QAbstractItemView.EditTrigger.EditKeyPressed)
+                                   | QAbstractItemView.EditTrigger.EditKeyPressed
+                                   | QAbstractItemView.EditTrigger.AnyKeyPressed)
+        self._cost_delegate = _FieldDelegate(
+            self.table, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, "Saisir")
+        self._date_delegate = _FieldDelegate(
+            self.table, Qt.AlignmentFlag.AlignCenter, "AAAA-MM-JJ")
+        for col in (4, 5, 6):
+            self.table.setItemDelegateForColumn(col, self._cost_delegate)
+        self.table.setItemDelegateForColumn(8, self._date_delegate)
         self.table.setShowGrid(False)
         self.table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         hh = self.table.horizontalHeader()
@@ -1019,7 +1076,14 @@ class SalesPage(QWidget):
         self._loading = False
 
     def _on_cell_clicked(self, row, col):
-        if col != 10 or row < 0 or row >= len(self._visible):
+        if row < 0 or row >= len(self._visible):
+            return
+        if col in (4, 5, 6, 8):
+            item = self.table.item(row, col)
+            if item is not None:
+                self.table.editItem(item)
+            return
+        if col != 10:
             return
         r = self._visible[row]
         reply = QMessageBox.question(self, "Retirer la vente",

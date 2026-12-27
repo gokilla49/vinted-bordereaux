@@ -34,7 +34,8 @@ Ventes & bénéfices, Réglages), cartes à ombres douces, boutons et titres à 
 notifications discrètes en bas de fenêtre après chaque action. La fenêtre s'adapte de **760 × 560**
 à un grand écran : sous ~1250 px la barre latérale se replie en icônes, la liste des bordereaux
 passe en cartes à deux étages, les KPI et graphiques de la page Ventes se réorganisent et les
-colonnes secondaires du tableau s'effacent ; les Réglages passent en une colonne sous 800 px.
+colonnes secondaires du tableau s'effacent ; les Réglages s'ouvrent à la taille de l'écran
+disponible et passent en une colonne sous 860 px, sans contenu coupé à droite.
 Le format des mails et la base de données sont inchangés (mise à jour sans perte).
 
 **Thème** : l'interface suit le thème clair/sombre de Windows — palette Vinted v2 (fond teinté

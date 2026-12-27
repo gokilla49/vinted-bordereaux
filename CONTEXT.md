@@ -27,10 +27,10 @@
 | Fenêtre native | `vinted/ui/main_window.py` | fenêtre, **barre latérale** (`sidebar.py`) + barre supérieure responsive (menu ⋯ en étroit), page Bordereaux (toolbar 2 rangées, chips de catégories cliquables via `flow_layout.py`), tray, instance unique (`data/app.lock`), suivi auto annoncé, synchro auto des mails (`_maybe_auto_sync`), bannière « mise à jour disponible », raccourcis clavier, journal, `run()` |
 | Barre latérale / flux | `vinted/ui/sidebar.py`, `flow_layout.py` | nav teal dégradée (étendue 226 px / icônes 68 px ; repli dès que la barre supérieure ne tient plus : `width < 1080` ou `width - 226 < TOPBAR_MIN 1030` ≈ 1256 px), `FlowLayout` (retour à la ligne des chips) |
 | Liste des bordereaux | `vinted/ui/labels_view.py` | **virtualisée** : `_LabelsModel` (modèle plat catégorie → groupe → ligne) + `LabelDelegate` (peinture QPainter + hit-test : case, boutons à icônes, lien, fusion de groupe) ; mode ligne (≥ 760 px) ↔ carte 2 étages (< 760 px) ↔ boutons icônes seules (< 520 px) ; liseré de catégorie, pills, états vides illustrés ; filtre catégorie, recherche, tri, compact |
-| Page Ventes & bénéfices | `vinted/ui/sales_page.py` | KPI, période/granularité (FlowLayout), tableau éditable, filtres, « À savoir », export CSV ; responsive : KPI 5/3/2 colonnes, graphiques et insights 2→1 colonne, colonnes secondaires masquées < 780 px |
+| Page Ventes & bénéfices | `vinted/ui/sales_page.py` | KPI, période/granularité (FlowLayout), tableau éditable (cases coût/date dessinées par `_FieldDelegate`, visibles même sur une ligne sélectionnée, clic simple pour éditer), filtres, « À savoir », export CSV ; responsive : KPI 5/3/2 colonnes, graphiques et insights 2→1 colonne, colonnes secondaires masquées < 780 px |
 | Graphiques natifs | `vinted/ui/charts.py` | `BarChart`, `LineChart`, `DonutChart` (QPainter) |
 | Vignettes photos | `vinted/ui/photos.py` | `PhotoCache` (réseau asynchrone + cache `data/photos/`), `Thumb`, `rounded_pixmap` ; le délégué de la liste et la page Ventes dessinent via le cache |
-| Dialogues | `vinted/ui/settings_dialog.py`, `tracking_dialog.py`, `toast.py` | réglages en cartes (boîte mail, suivi auto, synchro auto, maintenance) + liste des boîtes en cartes, 1 colonne < 800 px ; suivi d'un colis en cartes à icônes (« Copier », « Ouvrir + marquer envoyé ») ; toast flottant de confirmation |
+| Dialogues | `vinted/ui/settings_dialog.py`, `tracking_dialog.py`, `toast.py` | réglages en cartes (boîte mail, suivi auto, synchro auto, maintenance) + liste des boîtes en cartes ; dialogue dimensionné à l'écran disponible à l'ouverture, 1 colonne < 860 px, formulaire qui ne déborde jamais horizontalement (rangées en FlowLayout, `WrapLongRows` en étroit) ; suivi d'un colis en cartes à icônes (« Copier », « Ouvrir + marquer envoyé ») ; toast flottant de confirmation |
 | Synchro IMAP, actions | `vinted/ui/sync.py`, `actions.py` | `sync_all`, marquer envoyé, suivi, suppression, fusion PDF, import `.eml`, relance |
 | Thème | `vinted/ui/theme.py` | palette v2 « Vinted affirmé » (fond `#eef5f5`, carte `#ffffff`, encre `#0e2226`, gris `#42565a`, teal `#007782`, aqua `#00bfae`, ambre `#ffb000`, sidebar `#006b75`/`#00808c`, palette graphiques ardoise/teal), thème sombre équivalent, police de base 11 pt, QSS v2 (cartes radius 14, boutons dégradés, sidebar, `accountList`, `events`), icônes dessinées `icon`/`icon_pixmap`, `add_shadow` |
 | Empaquetage | `packaging/` | `BordereauxVentes.spec`, `installer.iss` (3.5), `build.ps1` |
@@ -141,7 +141,7 @@ powershell -NoProfile -File packaging\build.ps1
   catégories cliquables (`FlowLayout`), liste des bordereaux responsive (cartes 2 étages < 760 px,
   boutons à icônes, états vides illustrés) ; page Ventes responsive (KPI 5/3/2 colonnes,
   graphiques et insights 2→1, colonnes secondaires masquées < 780 px, pastilles KPI, bandeau
-  ambre à icône) ; Réglages en cartes + 1 colonne < 800 px, Suivi du colis en cartes à icônes,
+  ambre à icône) ; Réglages en cartes + 1 colonne < 860 px, Suivi du colis en cartes à icônes,
   toasts de confirmation (`toast.py`), fondu entre pages (`MainWindow._fade_stack`) ; contraste
   renforcé (gris `#42565a`, encre `#0e2226`, police 11 pt). Recette clair/sombre 1440/1100/860/760
   et DPI (captures `apercus-ui/` hors dépôt) ; fenêtre min 760×560.
@@ -150,6 +150,13 @@ powershell -NoProfile -File packaging\build.ps1
   stylée, cases à cocher personnalisées (QSS + délégué de la liste des bordereaux), champs
   avec états survol/focus, listes et barres de défilement plus douces. Icônes PNG générées
   dans `data/cache/icones/` selon la palette (`theme._icons`).
+- **Correctifs post-v3.5 (27/12/2026)** : dialogue Réglages ouvert à une taille qui tient dans
+  l'écran et sans débordement horizontal (colonnes/étiquettes adaptatives, boutons en flux,
+  colonne unique < 860 px) ; carte « Meilleurs articles » sur fond de carte (widget hôte
+  transparent, plus de rectangle sombre à angles carrés) ; tableau « Mes ventes » avec cases
+  d'édition encadrées visibles même sur la ligne sélectionnée (`_FieldDelegate`) et édition au
+  clic simple. Tests : 29 pytest verts (dont débordement Réglages, pixels fond/champ).
+  Tests isolés avec QSettings en INI temporaire (`conftest.py`).
 - **v3.3 : application 100 % native, plan complet (phases 0 à 7), palette Vinted classique +
   améliorations 2, 3, 11, 13, 14, 16** — synchro auto des boîtes mail (Réglages, état
   `auto_sync.json`), rapprochement vente ↔ bordereau par montant de finalisation, bannière de

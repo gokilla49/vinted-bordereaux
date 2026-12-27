@@ -14,6 +14,9 @@ from vinted import accounts, autosync, autotracking
 from vinted.mailbox import imap_connect, imap_folders, imap_hint
 from vinted.storage import DATA, db_load, db_save
 from vinted.ui import theme
+from vinted.ui.flow_layout import FlowLayout
+
+NARROW_WIDTH = 860
 
 PRESETS = [
     ("Infomaniak", "mail.infomaniak.com"),
@@ -68,7 +71,8 @@ class SettingsDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Réglages")
         self.setMinimumSize(600, 520)
-        self.resize(980, 830)
+        self.setSizeGripEnabled(True)
+        self._fit_to_screen(parent)
         self.colors = theme.palette()
         c = self.colors
         self.editing = None
@@ -121,6 +125,8 @@ class SettingsDialog(QDialog):
         right = QWidget()
         right_scroll.setWidget(right)
         self.right_scroll = right_scroll
+        self.right_widget = right
+        right.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         form_lay = QVBoxLayout(right)
         form_lay.setContentsMargins(0, 0, 12, 0)
         form_lay.setSpacing(12)
@@ -134,6 +140,8 @@ class SettingsDialog(QDialog):
         form = QFormLayout()
         form.setSpacing(9)
         form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        self.form = form
         self.label = QLineEdit()
         self.label.setPlaceholderText("Vinted A")
         self.preset = QComboBox()
@@ -183,8 +191,10 @@ class SettingsDialog(QDialog):
         self.message.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         cl.addWidget(self.message)
 
-        buttons = QHBoxLayout()
-        buttons.setSpacing(8)
+        buttons_host = QWidget()
+        buttons_host.setObjectName("formRow")
+        buttons_host.setStyleSheet("QWidget#formRow { background: transparent; }")
+        buttons = FlowLayout(buttons_host, margin=0, h_spacing=8, v_spacing=8)
         self.test_btn = QPushButton("Tester la connexion")
         self.test_btn.setIcon(theme.icon("refresh", c["text"], 15))
         self.test_btn.clicked.connect(self.test)
@@ -196,20 +206,20 @@ class SettingsDialog(QDialog):
         self.delete_btn.setIcon(theme.icon("trash", c["text"], 15))
         self.delete_btn.clicked.connect(self.delete)
         buttons.addWidget(self.test_btn)
-        buttons.addStretch(1)
         buttons.addWidget(self.delete_btn)
         buttons.addWidget(self.save_btn)
-        cl.addLayout(buttons)
+        cl.addWidget(buttons_host)
         form_lay.addWidget(card)
 
         # --- carte 2 : suivi automatique des colis ---
         card, cl = self._card()
         cl.addWidget(self._section_title("Suivi automatique des colis", "truck", 14))
-        track_row = QHBoxLayout()
-        track_row.setSpacing(8)
+        track_host = QWidget()
+        track_host.setObjectName("formRow")
+        track_host.setStyleSheet("QWidget#formRow { background: transparent; }")
+        track_row = FlowLayout(track_host, margin=0, h_spacing=8, v_spacing=8)
         self.track_auto = QCheckBox("Vérifier les suivis automatiquement")
         track_row.addWidget(self.track_auto)
-        track_row.addSpacing(12)
         track_row.addWidget(QLabel("toutes les"))
         self.track_interval = QSpinBox()
         self.track_interval.setRange(10, 1440)
@@ -217,8 +227,7 @@ class SettingsDialog(QDialog):
         self.track_interval.setSuffix(" min")
         self.track_interval.setSingleStep(5)
         track_row.addWidget(self.track_interval)
-        track_row.addStretch(1)
-        cl.addLayout(track_row)
+        cl.addWidget(track_host)
         track_hint = QLabel("Au démarrage puis à cet intervalle, l'appli interroge les transporteurs "
                             "sans navigateur ouvert (Colissimo, Chronopost, Vinted Go ; Mondial Relay "
                             "n'expose pas de suivi public).")
@@ -231,11 +240,12 @@ class SettingsDialog(QDialog):
         # --- carte 3 : synchronisation automatique des boîtes mail ---
         card, cl = self._card()
         cl.addWidget(self._section_title("Synchronisation automatique des boîtes mail", "refresh", 14))
-        sync_row = QHBoxLayout()
-        sync_row.setSpacing(8)
+        sync_host = QWidget()
+        sync_host.setObjectName("formRow")
+        sync_host.setStyleSheet("QWidget#formRow { background: transparent; }")
+        sync_row = FlowLayout(sync_host, margin=0, h_spacing=8, v_spacing=8)
         self.sync_auto = QCheckBox("Activer la synchronisation automatique")
         sync_row.addWidget(self.sync_auto)
-        sync_row.addSpacing(12)
         sync_row.addWidget(QLabel("toutes les"))
         self.sync_interval = QSpinBox()
         self.sync_interval.setRange(autosync.MIN_INTERVAL, autosync.MAX_INTERVAL)
@@ -243,8 +253,7 @@ class SettingsDialog(QDialog):
         self.sync_interval.setSuffix(" min")
         self.sync_interval.setSingleStep(15)
         sync_row.addWidget(self.sync_interval)
-        sync_row.addStretch(1)
-        cl.addLayout(sync_row)
+        cl.addWidget(sync_host)
         sync_hint = QLabel("Au démarrage puis à cet intervalle, lit toutes les boîtes actives (IMAP, "
                            "lecture seule) en arrière-plan et annonce les nouveaux bordereaux et ventes.")
         sync_hint.setObjectName("muted")
@@ -256,8 +265,10 @@ class SettingsDialog(QDialog):
         # --- carte 4 : maintenance ---
         card, cl = self._card()
         cl.addWidget(self._section_title("Maintenance", "settings", 14))
-        maint = QHBoxLayout()
-        maint.setSpacing(8)
+        maint_host = QWidget()
+        maint_host.setObjectName("formRow")
+        maint_host.setStyleSheet("QWidget#formRow { background: transparent; }")
+        maint = FlowLayout(maint_host, margin=0, h_spacing=8, v_spacing=8)
         open_data = QPushButton("Ouvrir le dossier de données")
         open_data.setIcon(theme.icon("external", c["text"], 15))
         open_data.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(DATA))))
@@ -267,8 +278,7 @@ class SettingsDialog(QDialog):
         self.restart_btn.clicked.connect(self.restart)
         maint.addWidget(open_data)
         maint.addWidget(self.restart_btn)
-        maint.addStretch(1)
-        cl.addLayout(maint)
+        cl.addWidget(maint_host)
         form_lay.addWidget(card)
         form_lay.addStretch(1)
 
@@ -317,13 +327,27 @@ class SettingsDialog(QDialog):
         return box, lay
 
     # ---------- responsive ----------
+    def _fit_to_screen(self, parent=None):
+        """Ouvre le dialogue à une taille qui tient dans l'écran disponible (sans déborder)."""
+        screen = parent.screen() if parent is not None else None
+        screen = screen or QApplication.primaryScreen()
+        if screen is None:
+            self.resize(980, 830)
+            return
+        avail = screen.availableGeometry()
+        width = max(self.minimumWidth(), min(980, avail.width() - 48))
+        height = max(self.minimumHeight(), min(830, avail.height() - 64))
+        self.resize(width, height)
+        self.move(avail.x() + (avail.width() - width) // 2,
+                  avail.y() + (avail.height() - height) // 2)
+
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self._apply_responsive(event.size().width())
 
     def _apply_responsive(self, width=None):
         width = self.width() if width is None else width
-        narrow = width < 800
+        narrow = width < NARROW_WIDTH
         if self._narrow == narrow:
             return
         self._narrow = narrow
@@ -337,6 +361,9 @@ class SettingsDialog(QDialog):
         self.liste.setMaximumHeight(170 if narrow else 16777215)
         self.liste.setMinimumHeight(104 if narrow else 0)
         self.intro.setVisible(not narrow)
+        self.form.setRowWrapPolicy(
+            QFormLayout.RowWrapPolicy.WrapLongRows if narrow
+            else QFormLayout.RowWrapPolicy.DontWrapRows)
 
     # ---------- liste ----------
     def _dot(self, acc):

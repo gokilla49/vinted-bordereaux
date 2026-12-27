@@ -7,7 +7,7 @@ from unittest import mock
 import pytest
 from PySide6.QtCore import QPoint, QSettings, Qt, QUrl
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QSpinBox
+from PySide6.QtWidgets import QAbstractItemView, QApplication, QFormLayout, QLineEdit, QSpinBox
 
 from tests.helpers import add_account, make_completed, make_label, make_sale
 from vinted import APP_VERSION, accounts, autosync, services, storage
@@ -200,6 +200,88 @@ def test_sales_page_kpi_filters_and_cost_edit(ui_app):
     win.close()
 
 
+def test_sales_table_editable_cells_visible_when_row_selected(ui_app):
+    """Sur une ligne sélectionnée, les cases coût/date restent visibles et cliquables."""
+    now = datetime.now()
+    db = storage.db_load()
+    add_account(db)
+    db["labels"]["l1"] = make_label("l1", article="PULL ROUGE", transaction="t1",
+                                    mail_date=now - timedelta(days=1), deadline=now + timedelta(days=3))
+    make_completed(db, "t1", 20.0, when=now - timedelta(days=1))
+    db["sales"]["s1"] = make_sale("s1", article="PULL ROUGE", price=20.0,
+                                  sold_at=now - timedelta(days=2))
+    storage.db_save(db)
+
+    import vinted.ui.main_window as mw
+
+    win = mw.MainWindow()
+    win.resize(1320, 900)
+    win.show()
+    win._show_page(1)
+    for _ in range(6):
+        ui_app.processEvents()
+    page = win.sales_page
+    page.table.selectRow(0)
+    for _ in range(4):
+        ui_app.processEvents()
+
+    # La case « Coût d'achat » garde le fond de la carte (champ visible) malgré la sélection.
+    rect = page.table.visualRect(page.table.model().index(0, 4))
+    field = rect.adjusted(5, 7, -5, -7)
+    img = page.table.viewport().grab().toImage()
+    ratio = img.devicePixelRatio()
+    pt = QPoint(field.left() + 10, field.center().y())
+    color = img.pixelColor(int(pt.x() * ratio), int(pt.y() * ratio)).name().lower()
+    assert color == page.colors["card"].lower(), (color, page.colors["card"])
+
+    # Un simple clic dans la case ouvre directement l'éditeur.
+    QTest.mouseClick(page.table.viewport(), Qt.MouseButton.LeftButton,
+                     Qt.KeyboardModifier.NoModifier, rect.center())
+    for _ in range(4):
+        ui_app.processEvents()
+    assert page.table.state() == QAbstractItemView.State.EditingState
+    editor = page.table.focusWidget()
+    assert isinstance(editor, QLineEdit)
+    QTest.keyClick(editor, Qt.Key.Key_Escape)
+    ui_app.processEvents()
+    win._force_quit = True
+    win.close()
+
+
+def test_sales_top_card_uses_card_background(ui_app):
+    """La carte « Meilleurs articles » ne doit pas laisser apparaître un fond carré du thème."""
+    now = datetime.now()
+    db = storage.db_load()
+    add_account(db)
+    db["labels"]["l1"] = make_label("l1", article="PULL ROUGE", transaction="t1",
+                                    mail_date=now - timedelta(days=1), deadline=now + timedelta(days=3))
+    make_completed(db, "t1", 20.0, when=now - timedelta(days=1))
+    db["sales"]["s1"] = make_sale("s1", article="PULL ROUGE", price=20.0,
+                                  sold_at=now - timedelta(days=2), cost_purchase=5.0)
+    storage.db_save(db)
+
+    import vinted.ui.main_window as mw
+
+    win = mw.MainWindow()
+    win.resize(1320, 900)
+    win.show()
+    win._show_page(1)
+    for _ in range(8):
+        ui_app.processEvents()
+    page = win.sales_page
+    card = page._low_cards[0]
+    top = page.top_box
+    assert top.layout().count() >= 2  # un article + le ressort
+    point = top.mapTo(card, QPoint(max(4, top.width() - 8), max(4, top.height() - 8)))
+    img = card.grab().toImage()
+    ratio = img.devicePixelRatio()
+    color = img.pixelColor(int(point.x() * ratio), int(point.y() * ratio)).name().lower()
+    assert color == page.colors["card"].lower(), (color, page.colors["card"], page.colors["bg"])
+    assert color != page.colors["bg"].lower()
+    win._force_quit = True
+    win.close()
+
+
 def test_labels_list_tall_layout_and_empty_state(ui_app):
     """Liste : mode 2 étages en fenêtre étroite, boutons à icônes cliquables, états vides illustrés."""
     now = datetime.now()
@@ -382,6 +464,7 @@ def test_settings_dialog_auto_sync_and_tracking(ui_app):
 
 
 def test_settings_dialog_responsive_cards(ui_app):
+    from PySide6.QtCore import QPoint
     from PySide6.QtWidgets import QBoxLayout
 
     import vinted.ui.settings_dialog as sd
@@ -395,13 +478,40 @@ def test_settings_dialog_responsive_cards(ui_app):
                                  "days": 30, "active": False})
     storage.db_save(db)
 
+    def assert_no_horizontal_clip():
+        ui_app.processEvents()
+        vp = dlg.right_scroll.viewport()
+        for widget in (dlg.test_btn, dlg.delete_btn, dlg.save_btn, dlg.form_title, dlg.label,
+                       dlg.host, dlg.user, dlg.password, dlg.folder, dlg.port, dlg.days,
+                       dlg.track_auto, dlg.track_interval, dlg.sync_auto, dlg.sync_interval,
+                       dlg.active):
+            if widget.isHidden():
+                continue
+            right = widget.mapTo(vp, QPoint(widget.width(), 0)).x()
+            assert widget.width() > 0
+            assert right <= vp.width() + 1, (widget, right, vp.width())
+
     dlg = sd.SettingsDialog()
+    avail = ui_app.primaryScreen().availableGeometry()
+    assert dlg.width() <= avail.width() and dlg.height() <= avail.height()
     dlg.show()
+    ui_app.processEvents()
+    initial_narrow = dlg.width() < sd.NARROW_WIDTH
+    assert dlg._narrow is initial_narrow
+    assert dlg.root.direction() == (QBoxLayout.Direction.TopToBottom if initial_narrow
+                                    else QBoxLayout.Direction.LeftToRight)
+    assert dlg.liste.count() == 2 and "Vinted A" in dlg.liste.item(0).text()
+    assert dlg.intro.isHidden() is initial_narrow
+    assert_no_horizontal_clip()
+
+    # grand format : deux colonnes, aucun débordement horizontal du formulaire
+    dlg.resize(980, 830)
     ui_app.processEvents()
     assert dlg._narrow is False
     assert dlg.root.direction() == QBoxLayout.Direction.LeftToRight
-    assert dlg.liste.count() == 2 and "Vinted A" in dlg.liste.item(0).text()
     assert not dlg.intro.isHidden()
+    assert dlg.form.rowWrapPolicy() == QFormLayout.RowWrapPolicy.DontWrapRows
+    assert_no_horizontal_clip()
 
     # fenêtre étroite : liste des boîtes au-dessus, formulaire en dessous
     dlg.resize(700, 760)
@@ -410,10 +520,19 @@ def test_settings_dialog_responsive_cards(ui_app):
     assert dlg.root.direction() == QBoxLayout.Direction.TopToBottom
     assert dlg.liste.maximumHeight() == 170
     assert dlg.intro.isHidden()
+    assert dlg.form.rowWrapPolicy() == QFormLayout.RowWrapPolicy.WrapLongRows
+    assert_no_horizontal_clip()
+
+    # largeur minimale : toujours utilisable, rien de coupé à droite
+    dlg.resize(600, 620)
+    ui_app.processEvents()
+    assert dlg._narrow is True
+    assert_no_horizontal_clip()
 
     dlg.resize(960, 820)
     ui_app.processEvents()
     assert dlg._narrow is False and dlg.root.direction() == QBoxLayout.Direction.LeftToRight
+    assert_no_horizontal_clip()
     dlg.close()
 
 

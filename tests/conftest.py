@@ -32,8 +32,14 @@ if os.name == "nt" and Path(r"C:\Windows\Fonts").is_dir():
 @pytest.fixture(scope="session")
 def qapp():
     """Une seule QApplication pour toute la session (plateforme Qt « offscreen »)."""
+    from PySide6.QtCore import QSettings
     from PySide6.QtWidgets import QApplication
 
+    # QSettings en INI dans le dossier temporaire : les tests ne touchent pas au registre
+    # Windows (refusé dans certains environnements) et restent isolés d'un test à l'autre.
+    QSettings.setDefaultFormat(QSettings.Format.IniFormat)
+    QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope,
+                      str(_SESSION / "settings"))
     app = QApplication.instance() or QApplication([])
     app.setOrganizationName("BordereauxVentes")
     app.setApplicationName("Bordereaux & Ventes")
