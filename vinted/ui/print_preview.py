@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QDialog, QFrame, QHBoxLayout, 
 
 from vinted.ui import theme
 
-THUMB_SIZE = QSize(92, 138)
+THUMB_SIZE = QSize(84, 126)
 
 
 class PrintPreviewDialog(QDialog):
@@ -58,7 +58,7 @@ class PrintPreviewDialog(QDialog):
         self.thumbs = QListWidget()
         self.thumbs.setViewMode(QListView.ViewMode.IconMode)
         self.thumbs.setIconSize(THUMB_SIZE)
-        self.thumbs.setGridSize(QSize(128, 166))
+        self.thumbs.setGridSize(QSize(124, 162))
         self.thumbs.setSpacing(6)
         self.thumbs.setMovement(QListView.Movement.Static)
         self.thumbs.setResizeMode(QListView.ResizeMode.Adjust)
@@ -72,7 +72,7 @@ class PrintPreviewDialog(QDialog):
             thumb = page.scaled(THUMB_SIZE, Qt.AspectRatioMode.KeepAspectRatio,
                                 Qt.TransformationMode.SmoothTransformation)
             item = QListWidgetItem(QIcon(QPixmap.fromImage(thumb)), f"Page {i + 1}")
-            item.setSizeHint(QSize(118, 160))
+            item.setSizeHint(QSize(112, 152))
             item.setTextAlignment(Qt.AlignmentFlag.AlignHCenter)
             self.thumbs.addItem(item)
         body.addWidget(self.thumbs, 0)
