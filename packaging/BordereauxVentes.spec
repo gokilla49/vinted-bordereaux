@@ -27,6 +27,7 @@ hiddenimports = [
     "vinted.ui.tracking_dialog",
     "vinted.ui.sync",
     "vinted.ui.actions",
+    "vinted.ui.print_preview",
     "vinted.services",
     "vinted.printing",
     "PySide6.QtPrintSupport",

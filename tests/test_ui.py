@@ -6,8 +6,10 @@ from unittest import mock
 
 import pytest
 from PySide6.QtCore import QPoint, QSettings, Qt, QUrl
+from PySide6.QtGui import QColor, QImage
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QAbstractItemView, QApplication, QFormLayout, QLineEdit, QSpinBox
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QDialog, QFormLayout, QLineEdit,
+                               QSpinBox)
 
 from tests.helpers import add_account, make_completed, make_label, make_sale
 from vinted import APP_VERSION, accounts, autosync, services, storage, updates
@@ -729,7 +731,7 @@ def test_update_button_failure_shows_message_and_reenables(ui_app, tmp_path):
     win.close()
 
 
-def test_print_button_follows_selection_and_uses_settings(ui_app):
+def test_print_button_preview_then_print_or_cancel(ui_app):
     now = datetime.now()
     db = storage.db_load()
     add_account(db)
@@ -755,26 +757,115 @@ def test_print_button_follows_selection_and_uses_settings(ui_app):
     assert win.print_btn.isEnabled()
     assert win.print_btn.text() == "Imprimer (2)"
 
-    calls = []
+    preview_calls = []
+    preview_img = QImage(60, 90, QImage.Format.Format_RGB32)
+    preview_img.fill(QColor("white"))
+
+    def fake_preview(ids, watermark=True, dpi=150):
+        preview_calls.append((list(ids), watermark, dpi))
+        return True, "2 page(s) prête(s) à imprimer.", [preview_img, preview_img.copy()]
+
+    dialogs = []
+
+    class FakeDialog:
+        result = QDialog.DialogCode.Accepted
+
+        def __init__(self, pages, printer_name="", message="", parent=None):
+            self.pages = pages
+            self.printer_name = printer_name
+            self.message = message
+            dialogs.append(self)
+
+        def exec(self):
+            return FakeDialog.result
+
+    print_calls = []
 
     def fake_print(ids, printer_name="", watermark=True):
-        calls.append((list(ids), printer_name, watermark))
+        print_calls.append((list(ids), printer_name, watermark))
         return True, "2 bordereau(x) envoyé(s) à « Y41BT Label ».", 2
 
-    with mock.patch.object(mw, "actions_print", side_effect=fake_print):
+    # Aperçu puis confirmation : l'impression part avec les mêmes bordereaux et réglages
+    with mock.patch.object(mw, "actions_preview", side_effect=fake_preview), \
+            mock.patch.object(mw, "PrintPreviewDialog", FakeDialog), \
+            mock.patch.object(mw.printing, "resolve_printer", return_value="Y41BT Label"), \
+            mock.patch.object(mw, "actions_print", side_effect=fake_print):
         win.print_btn.click()
         ui_app.processEvents()
-    assert calls and set(calls[0][0]) == {"p1", "p2"}
-    assert calls[0][1] == "Y41BT Label" and calls[0][2] is False
+    assert preview_calls and set(preview_calls[0][0]) == {"p1", "p2"}
+    assert preview_calls[0][1] is False and preview_calls[0][2] == 150
+    assert dialogs and len(dialogs[0].pages) == 2
+    assert dialogs[0].printer_name == "Y41BT Label"
+    assert len(print_calls) == 1 and set(print_calls[0][0]) == {"p1", "p2"}
+    assert print_calls[0][1] == "Y41BT Label" and print_calls[0][2] is False
     assert "Y41BT Label" in win.status.currentMessage()
 
-    with mock.patch.object(mw, "actions_print",
-                           return_value=(False, "Aucune imprimante disponible.", 0)):
+    # Annuler dans l'aperçu : rien n'est imprimé
+    FakeDialog.result = QDialog.DialogCode.Rejected
+    with mock.patch.object(mw, "actions_preview", side_effect=fake_preview), \
+            mock.patch.object(mw, "PrintPreviewDialog", FakeDialog), \
+            mock.patch.object(mw.printing, "resolve_printer", return_value="Y41BT Label"), \
+            mock.patch.object(mw, "actions_print") as print_mock:
+        win.print_btn.click()
+        ui_app.processEvents()
+    assert not print_mock.called
+    assert "annulée" in win.status.currentMessage().lower()
+
+    # Aperçu impossible (aucun PDF) : pas de dialogue, pas d'impression, message affiché
+    FakeDialog.result = QDialog.DialogCode.Accepted
+    with mock.patch.object(mw, "actions_preview",
+                           return_value=(False, "Aucun PDF à imprimer pour cette sélection.", [])), \
+            mock.patch.object(mw, "PrintPreviewDialog") as dlg_cls, \
+            mock.patch.object(mw, "actions_print") as print_mock:
+        win.print_btn.click()
+        ui_app.processEvents()
+    assert not dlg_cls.called and not print_mock.called
+    assert "Aucun PDF" in win.status.currentMessage()
+
+    # Refus de l'imprimante après confirmation : message d'échec
+    with mock.patch.object(mw, "actions_preview", side_effect=fake_preview), \
+            mock.patch.object(mw, "PrintPreviewDialog", FakeDialog), \
+            mock.patch.object(mw.printing, "resolve_printer", return_value="Y41BT Label"), \
+            mock.patch.object(mw, "actions_print",
+                              return_value=(False, "Aucune imprimante disponible.", 0)):
         win.print_btn.click()
         ui_app.processEvents()
     assert "Aucune imprimante" in win.status.currentMessage()
     win._force_quit = True
     win.close()
+
+
+def test_print_preview_dialog_shows_pages_and_blocks_without_printer(ui_app):
+    from vinted.ui.print_preview import PrintPreviewDialog
+
+    pages = []
+    for i in range(3):
+        img = QImage(120, 180, QImage.Format.Format_RGB32)
+        img.fill(QColor("white"))
+        img.setPixelColor(10 + i, 10, QColor("black"))
+        pages.append(img)
+    dlg = PrintPreviewDialog(pages, printer_name="Y41BT Label",
+                             message="3 page(s) prête(s) à imprimer.")
+    assert dlg.thumbs.count() == 3
+    assert dlg.current == 0 and "Page 1 / 3" in dlg.caption.text()
+    assert "Y41BT Label" in dlg.printer_label.text()
+    assert dlg.print_btn.isEnabled() and dlg.print_btn.isDefault()
+    dlg.show()
+    ui_app.processEvents()
+    assert not dlg.preview.pixmap().isNull()
+    dlg.thumbs.setCurrentRow(2)
+    ui_app.processEvents()
+    assert dlg.current == 2 and "Page 3 / 3" in dlg.caption.text()
+    dlg.resize(760, 560)
+    ui_app.processEvents()
+    assert not dlg.preview.pixmap().isNull()
+    dlg.reject_btn.click()
+    assert dlg.result() == QDialog.DialogCode.Rejected
+
+    no_printer = PrintPreviewDialog(pages[:1], printer_name="", message="1 page")
+    assert not no_printer.print_btn.isEnabled()
+    assert "Aucune imprimante" in no_printer.printer_label.text()
+    no_printer.close()
 
 
 def test_settings_dialog_printing_card_persists(ui_app):

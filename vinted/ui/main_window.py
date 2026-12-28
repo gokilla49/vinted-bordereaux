@@ -18,19 +18,22 @@ from PySide6.QtCore import (QAbstractAnimation, QCoreApplication, QEasingCurve, 
 from PySide6.QtGui import (QColor, QDesktopServices, QIcon, QKeySequence, QPainter, QPixmap,
                            QShortcut)
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
-from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QFrame, QGraphicsOpacityEffect,
-                               QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMenu, QPushButton,
-                               QStackedWidget, QStatusBar, QSystemTrayIcon, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QFileDialog, QFrame,
+                               QGraphicsOpacityEffect, QHBoxLayout, QLabel, QLineEdit, QMainWindow,
+                               QMenu, QPushButton, QStackedWidget, QStatusBar, QSystemTrayIcon,
+                               QVBoxLayout, QWidget)
 
-from vinted import (APP_VERSION, accounts, autosync, autotracking, sales, services, tracking,
-                    updates)
+from vinted import (APP_VERSION, accounts, autosync, autotracking, printing, sales, services,
+                    tracking, updates)
 from vinted.storage import STATIC, db_load, db_save
 from vinted.ui import theme
 from vinted.ui.actions import import_eml as actions_import
 from vinted.ui.actions import merge_pdfs as actions_merge
+from vinted.ui.actions import preview_labels as actions_preview
 from vinted.ui.actions import print_labels as actions_print
 from vinted.ui.flow_layout import FlowLayout
 from vinted.ui.labels_view import LabelsView
+from vinted.ui.print_preview import PrintPreviewDialog
 from vinted.ui.sales_page import SalesPage
 from vinted.ui.settings_dialog import SettingsDialog
 from vinted.ui.sidebar import EXPANDED_WIDTH, Sidebar
@@ -390,8 +393,8 @@ class MainWindow(QMainWindow):
         self.print_btn = QPushButton("Imprimer")
         self.print_btn.setIcon(theme.icon("printer", c["text"], 16))
         self.print_btn.setEnabled(False)
-        self.print_btn.setToolTip("Imprimer les bordereaux cochés sur l'imprimante d'étiquettes "
-                                  "10 × 15 cm, avec le nom de l'article en filigrane")
+        self.print_btn.setToolTip("Aperçu avant impression des bordereaux cochés, puis envoi sur "
+                                  "l'imprimante d'étiquettes 10 × 15 cm")
         self.print_btn.clicked.connect(self._print_selected)
         row2.addWidget(self.print_btn)
 
@@ -781,7 +784,25 @@ class MainWindow(QMainWindow):
             return
         printer = str(self.settings.value("printing/printer", "") or "")
         watermark = self.settings.value("printing/watermark", True, type=bool)
-        ok, message, _pages = actions_print(ids, printer_name=printer, watermark=watermark)
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            ok, message, pages = actions_preview(ids, watermark=watermark)
+        finally:
+            QApplication.restoreOverrideCursor()
+        if not ok:
+            self.status.showMessage(message, 15000)
+            self.show_toast(message, tone="warn", icon="printer")
+            return
+        target = printing.resolve_printer(printer)
+        dlg = PrintPreviewDialog(pages, printer_name=target, message=message, parent=self)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            self.status.showMessage("Impression annulée.", 8000)
+            return
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            ok, message, _pages = actions_print(ids, printer_name=printer, watermark=watermark)
+        finally:
+            QApplication.restoreOverrideCursor()
         self.status.showMessage(message, 15000)
         self.show_toast(message, tone="ok" if ok else "warn", icon="printer")
 

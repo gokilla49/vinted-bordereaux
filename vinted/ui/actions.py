@@ -183,13 +183,8 @@ def import_eml(paths, account=None):
                   f"{completed} finalisation(s)" + (f", {skipped} ignoré(s)" if skipped else ""))
 
 
-def print_labels(label_ids, printer_name="", watermark=True, output_path=None):
-    """Imprime les bordereaux donnés (10 × 15 cm, un par page) avec le nom de l'article en filigrane.
-
-    `printer_name` vide = imprimante d'étiquettes détectée automatiquement (ou le défaut Windows).
-    `output_path` écrit le résultat dans un PDF au lieu d'imprimer (tests, vérification).
-    Renvoie (ok, message, nombre de pages envoyées).
-    """
+def _label_print_jobs(label_ids):
+    """Couples (chemin du PDF, nom de l'article) des bordereaux + nombre de bordereaux ignorés."""
     db = db_load()
     jobs = []
     ignored = 0
@@ -203,6 +198,39 @@ def print_labels(label_ids, printer_name="", watermark=True, output_path=None):
             ignored += 1
             continue
         jobs.append((str(path), lab.get("article") or ""))
+    return jobs, ignored
+
+
+PREVIEW_DPI = 150
+
+
+def preview_labels(label_ids, watermark=True, dpi=PREVIEW_DPI):
+    """Images 10 × 15 cm de ce qui serait imprimé (après recadrage, rotation et filigrane).
+
+    Mêmes transformations que `print_labels`, rendues à plus basse résolution pour l'affichage
+    dans l'aperçu avant impression. Renvoie (ok, message, liste de QImage).
+    """
+    jobs, ignored = _label_print_jobs(label_ids)
+    if not jobs:
+        return False, "Aucun PDF à imprimer pour cette sélection.", []
+    from vinted import printing
+
+    images, failed = printing.render_labels(jobs, watermark=watermark, dpi=dpi)
+    if not images:
+        return False, "Aucun PDF de bordereau lisible dans la sélection.", []
+    ignored += failed
+    suffix = f" {ignored} bordereau(x) sans PDF lisible ignoré(s)." if ignored else ""
+    return True, f"{len(images)} page(s) prête(s) à imprimer.{suffix}", images
+
+
+def print_labels(label_ids, printer_name="", watermark=True, output_path=None):
+    """Imprime les bordereaux donnés (10 × 15 cm, un par page) avec le nom de l'article en filigrane.
+
+    `printer_name` vide = imprimante d'étiquettes détectée automatiquement (ou le défaut Windows).
+    `output_path` écrit le résultat dans un PDF au lieu d'imprimer (tests, vérification).
+    Renvoie (ok, message, nombre de pages envoyées).
+    """
+    jobs, ignored = _label_print_jobs(label_ids)
     if not jobs:
         return False, "Aucun PDF à imprimer pour cette sélection.", 0
     from vinted import printing

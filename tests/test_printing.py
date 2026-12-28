@@ -297,3 +297,33 @@ def test_label_region_extraction_multiple_labels_on_one_page(qapp, tmp_path):
         box = printing.content_bbox(img)
         assert box is None or (box.width() >= int(img.width() * 0.97)
                                and box.height() >= int(img.height() * 0.92))
+
+
+def test_preview_labels_returns_cropped_10x15_pages(qapp, tmp_path):
+    db = storage.db_load()
+    add_account(db)
+    storage.PDFS.mkdir(parents=True, exist_ok=True)
+    _make_label_pdf(storage.PDFS / "l1.pdf")
+    _make_label_pdf(storage.PDFS / "l2.pdf")
+    db["labels"]["l1"] = make_label("l1", article="Robe fleurie", pdf="l1.pdf")
+    db["labels"]["l2"] = make_label("l2", article="Chaussures", pdf="l2.pdf")
+    db["labels"]["l3"] = make_label("l3", article="Sans PDF", pdf="absent.pdf")
+    storage.db_save(db)
+    expected = (int(round(100 / 25.4 * 120)), int(round(150 / 25.4 * 120)))
+
+    # l'aperçu rend les mêmes pages recadrées que l'impression, à la résolution demandée
+    ok, msg, images = actions.preview_labels(["l1", "l2"], watermark=True, dpi=120)
+    assert ok and len(images) == 2 and "2 page(s) prête(s)" in msg
+    for img in images:
+        assert (img.width(), img.height()) == expected
+
+    ok, _, plain = actions.preview_labels(["l1", "l2"], watermark=False, dpi=120)
+    assert ok and plain[0] != images[0]  # le nom de l'article est bien dans l'aperçu
+
+    ok, msg, images = actions.preview_labels(["l1", "l3"], watermark=True, dpi=120)
+    assert ok and len(images) == 1 and "1 bordereau(x) sans PDF lisible ignoré(s)" in msg
+
+    ok, msg, images = actions.preview_labels(["l3"], watermark=True, dpi=120)
+    assert not ok and images == [] and "Aucun PDF" in msg
+    ok, msg, images = actions.preview_labels([], watermark=True, dpi=120)
+    assert not ok and images == []

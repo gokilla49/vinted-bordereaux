@@ -344,6 +344,27 @@ def label_pages(pdf_path, article="", dpi=LABEL_DPI, crop=True, watermark=True):
     return pages
 
 
+def render_labels(jobs, watermark=True, dpi=LABEL_DPI, crop=True):
+    """Rend des bordereaux en images 10 × 15 cm sans rien imprimer (aperçu avant impression).
+
+    `jobs` : couples (chemin du PDF, nom de l'article). Renvoie (images, nombre de PDF
+    illisibles). Chaque PDF peut produire plusieurs images (plusieurs pages ou plusieurs
+    étiquettes sur une page) ; les transformations sont les mêmes que pour l'impression.
+    """
+    images = []
+    ignored = 0
+    for path, article in jobs or []:
+        if not path:
+            continue
+        try:
+            pages = label_pages(path, article, dpi=dpi, crop=crop, watermark=watermark)
+        except Exception:
+            ignored += 1
+            continue
+        images.extend(pages)
+    return images, ignored
+
+
 def print_labels(jobs, printer_name="", watermark=True, output_path=None, dpi=LABEL_DPI,
                  crop=True):
     """Imprime des bordereaux (un PDF par bordereau) et renvoie (ok, message, pages).
