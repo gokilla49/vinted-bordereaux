@@ -3,8 +3,8 @@
 Les impressions réelles ne sont jamais lancées : la sortie est dirigée vers un PDF temporaire
 (`output_path`) dont on vérifie le format des pages et le contenu.
 """
-from PySide6.QtCore import QRect, QSizeF
-from PySide6.QtGui import QColor, QImage, QPageSize, QPainter, QPdfWriter
+from PySide6.QtCore import QRect, QRectF, QSizeF, Qt
+from PySide6.QtGui import QColor, QFont, QImage, QPageSize, QPainter, QPdfWriter, QPen
 from pypdf import PdfReader
 
 from tests.helpers import add_account, make_label
@@ -28,6 +28,16 @@ def _make_label_pdf(path, width_mm=210, height_mm=297, dpi=150):
                      max(8, int(lh * 0.14)), QColor("black"))
     painter.end()
     return path
+
+
+def _page_pdf(path, width_mm=210, height_mm=297, dpi=150):
+    """Page PDF blanche prête à dessiner ; renvoie (writer, painter, pixels par mm)."""
+    writer = QPdfWriter(str(path))
+    writer.setPageSize(QPageSize(QSizeF(width_mm, height_mm), QPageSize.Unit.Millimeter))
+    writer.setResolution(dpi)
+    painter = QPainter(writer)
+    painter.fillRect(0, 0, writer.width(), writer.height(), QColor("white"))
+    return writer, painter, dpi / 25.4
 
 
 def _diff_bbox(a, b, top=0, bottom=None):
@@ -178,3 +188,112 @@ def test_actions_print_labels_uses_pdf_and_article(qapp, tmp_path):
     assert not ok and pages == 0 and "Aucun PDF" in msg
     ok, msg, pages = actions.print_labels([], output_path=tmp_path / "y.pdf")
     assert not ok and pages == 0
+
+
+def test_label_region_extraction_mondial_relay_like(qapp, tmp_path):
+    """A4 portrait : étiquette 100 × 150 mm en haut à gauche + fiche destinataire à droite."""
+    path = tmp_path / "mondial-relay.pdf"
+    writer, p, k = _page_pdf(path, 210, 297, 150)
+    p.setPen(QPen(QColor("black"), 2))
+    p.drawRect(QRectF(7 * k, 7 * k, 100 * k, 150 * k))            # cadre du bordereau à garder
+    p.fillRect(QRectF(20 * k, 20 * k, 70 * k, 15 * k), QColor("black"))
+    p.setFont(QFont("Segoe UI", 14))
+    p.drawText(QRectF(15 * k, 45 * k, 80 * k, 20 * k),
+               Qt.AlignmentFlag.AlignLeft, "BORDEREAU TEST")
+    p.drawRect(QRectF(122 * k, 30 * k, 78 * k, 45 * k))           # fiche destinataire (à écarter)
+    p.fillRect(QRectF(130 * k, 100 * k, 60 * k, 60 * k), QColor("black"))
+    p.end()
+
+    pages = printing.label_pages(path, dpi=300, watermark=False)
+    assert len(pages) == 1
+    img = pages[0]
+    assert (img.width(), img.height()) == (1181, 1772)
+    box = printing.content_bbox(img)
+    # le bordereau 100 × 150 remplit l'étiquette ; la fiche de droite ne doit pas rétrécir le rendu
+    assert box is None or (box.width() >= int(img.width() * 0.97)
+                           and box.height() >= int(img.height() * 0.92))
+
+
+def test_label_region_extraction_colissimo_like(qapp, tmp_path):
+    """A4 paysage : grands panneaux 135 × 188 mm, étiquette utile 100,5 × 120,5 mm à gauche."""
+    path = tmp_path / "colissimo.pdf"
+    writer, p, k = _page_pdf(path, 297, 210, 150)
+    p.setPen(QPen(QColor("black"), 2))
+    p.drawRect(QRectF(5.5 * k, 10 * k, 135 * k, 188 * k))         # pochette (trop grande)
+    p.drawRect(QRectF(153.5 * k, 10 * k, 135 * k, 188 * k))       # notice (trop grande)
+    p.drawRect(QRectF(19.8 * k, 31.8 * k, 100.5 * k, 120.5 * k))  # cadre du bordereau
+    p.fillRect(QRectF(30 * k, 45 * k, 70 * k, 15 * k), QColor("black"))
+    p.setFont(QFont("Segoe UI", 14))
+    p.drawText(QRectF(28 * k, 80 * k, 85 * k, 12 * k),
+               Qt.AlignmentFlag.AlignLeft, "COLISSIMO TEST")
+    p.fillRect(QRectF(170 * k, 60 * k, 90 * k, 90 * k), QColor("black"))  # gros bloc dans la notice
+    p.end()
+
+    pages = printing.label_pages(path, dpi=300, watermark=False)
+    assert len(pages) == 1
+    img = pages[0]
+    box = printing.content_bbox(img)
+    assert box is not None
+    # étiquette 100,5 × 120,5 mm : pleine largeur, ~80 % de la hauteur, centrée verticalement
+    assert box.width() >= int(img.width() * 0.97)
+    assert int(img.height() * 0.75) <= box.height() <= int(img.height() * 0.86)
+
+
+def test_label_region_extraction_rotates_landscape_label(qapp, tmp_path):
+    """A4 portrait type Chronopost : cadre paysage en bas, contenu tourné d'un quart de tour."""
+    path = tmp_path / "chronopost.pdf"
+    writer, p, k = _page_pdf(path, 210, 297, 150)
+    p.setPen(QPen(QColor("black"), 2))
+    p.drawRect(QRectF(20 * k, 20 * k, 95 * k, 72 * k))            # notice en haut (plus petite)
+    p.setFont(QFont("Segoe UI", 14))
+    p.drawText(QRectF(25 * k, 26 * k, 80 * k, 12 * k),
+               Qt.AlignmentFlag.AlignLeft, "AIDE-MEMOIRE")
+    rx, ry, rw = 32 * k, 181 * k, 145 * k
+    lw, lh = 109 * k, 143 * k
+    p.save()
+    p.translate(rx + rw, ry)
+    p.rotate(90)                                                   # contenu tourné dans la page
+    p.drawRect(QRectF(0, 0, lw, lh))
+    p.fillRect(QRectF(2 * k, 2 * k, 18 * k, 18 * k), QColor("black"))  # repère en haut à gauche
+    p.setFont(QFont("Segoe UI", 16))
+    p.drawText(QRectF(20 * k, 80 * k, 85 * k, 15 * k),
+               Qt.AlignmentFlag.AlignLeft, "BORDEREAU CHRONO")
+    p.restore()
+    p.end()
+
+    pages = printing.label_pages(path, dpi=300, watermark=False)
+    assert len(pages) == 1
+    img = pages[0]
+    assert (img.width(), img.height()) == (1181, 1772)
+    # après remise en portrait, le repère est en haut à gauche (et pas en haut à droite)
+    assert _dark(img, 100, 230)
+    assert not _dark(img, img.width() - 100, 230)
+    # la notice du haut de page n'est pas imprimée
+    assert not _dark(img, img.width() // 2, 30)
+
+
+def _dark(image, x, y):
+    c = image.pixelColor(x, y)
+    return c.red() < 100 and c.green() < 100 and c.blue() < 100
+
+
+def test_label_region_extraction_multiple_labels_on_one_page(qapp, tmp_path):
+    """Deux étiquettes 90 × 135 mm côte à côte sur une page A4 : deux pages 10 × 15 cm."""
+    path = tmp_path / "multi.pdf"
+    writer, p, k = _page_pdf(path, 297, 210, 150)
+    p.setPen(QPen(QColor("black"), 2))
+    for i, x in enumerate((10, 120)):
+        p.drawRect(QRectF(x * k, 20 * k, 90 * k, 135 * k))
+        p.fillRect(QRectF((x + 8) * k, 30 * k, 60 * k, 12 * k), QColor("black"))
+        p.setFont(QFont("Segoe UI", 14))
+        p.drawText(QRectF((x + 8) * k, 60 * k, 75 * k, 12 * k),
+                   Qt.AlignmentFlag.AlignLeft, f"ETIQUETTE {i + 1}")
+    p.end()
+
+    pages = printing.label_pages(path, dpi=300, watermark=False)
+    assert len(pages) == 2
+    for img in pages:
+        assert (img.width(), img.height()) == (1181, 1772)
+        box = printing.content_bbox(img)
+        assert box is None or (box.width() >= int(img.width() * 0.97)
+                               and box.height() >= int(img.height() * 0.92))

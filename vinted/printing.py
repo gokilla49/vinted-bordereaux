@@ -1,20 +1,28 @@
 """Impression des bordereaux Vinted sur une imprimante d'étiquettes 10 × 15 cm.
 
-Chaque bordereau (PDF) est rendu en image avec pdfium, recadré de ses marges blanches, puis
-ajusté sur une page de 100 × 150 mm. Le nom de l'article est ajouté en tout petit, en bas à
-gauche, comme un filigrane gris clair : il ne gêne ni les codes-barres ni les mentions du
-transporteur.
+Chaque bordereau (PDF) est rendu en image avec pdfium. Sur les PDF Vinted réels, la page A4
+contient plusieurs éléments (notice, preuve de dépôt, fiche destinataire, points de proximité) :
+seul le cadre de l'étiquette de transport est à imprimer. Ce module détecte donc le (ou les)
+cadre(s) vectoriel(s) de taille « étiquette » (70 à 175 mm de côté ; les grands panneaux A4 de
+135 × 188 mm sont écartés), coupe la page sur ce cadre, remet en portrait une étiquette dont
+le cadre est en paysage (Chronopost : cadre en bas de page, étiquette tournée d'un quart de
+tour), puis l'ajuste — sans la déformer — sur une page de 100 × 150 mm. Sans cadre détecté,
+il retombe sur le recadrage des marges blanches (contenu non blanc). Le nom de l'article est
+ajouté en tout petit, en bas à gauche, comme un filigrane gris clair : il ne gêne ni les
+codes-barres ni les mentions du transporteur.
 
 L'impression passe par QPrinter (QtPrintSupport) : le pilote Windows de l'imprimante (par
 exemple « Y41BT Label », associé au pilote Label Printer) reçoit une page au format exact
 100 × 150 mm, un bordereau par page. `output_path` permet d'écrire le résultat dans un PDF
 (utilisé par les tests et pour vérifier la mise en page sans consommer d'étiquette).
 """
+import math
 from pathlib import Path
 import unicodedata
 
 from PySide6.QtCore import QRect, QSizeF, Qt
-from PySide6.QtGui import (QColor, QFont, QFontMetrics, QImage, QPageLayout, QPageSize, QPainter)
+from PySide6.QtGui import (QColor, QFont, QFontMetrics, QImage, QPageLayout, QPageSize, QPainter,
+                           QTransform)
 from PySide6.QtPrintSupport import QPrinter, QPrinterInfo
 
 LABEL_WIDTH_MM = 100.0
@@ -22,6 +30,10 @@ LABEL_HEIGHT_MM = 150.0
 LABEL_DPI = 300            # résolution de rendu des PDF (l'imprimante en reprend 203 dpi)
 WATERMARK_DPI_PT = 7.0     # taille du filigrane (points typographiques)
 WATERMARK_MARGIN_MM = 2.5  # distance du filigrane au bord de l'étiquette
+LABEL_MIN_SIDE_MM = 70.0   # plus petit côté d'un cadre « étiquette » candidat
+LABEL_MAX_SIDE_MM = 175.0  # plus grand côté (exclut les panneaux A4 de 135 × 188 mm)
+LABEL_REGION_PAD_MM = 0.5  # marge gardée autour du cadre détecté (trait de bordure)
+SAME_LABEL_AREA_RATIO = 0.85  # cadres de surface équivalente = plusieurs étiquettes sur la page
 
 # Mots-clés des imprimantes d'étiquettes (détection automatique quand rien n'est choisi).
 PRINTER_HINTS = (
@@ -186,14 +198,60 @@ def _bitmap_to_image(bitmap):
     return QImage(raw, bitmap.width, bitmap.height, bitmap.stride, fmt).copy()
 
 
-def _sheet_to_canvas(image, dpi=LABEL_DPI, crop=True):
-    """Recadre la page (marges blanches) et l'ajuste au centre de l'étiquette 100 × 150 mm."""
+def _overlap_ratio(a, b):
+    """Part du plus petit rectangle couverte par l'intersection de a et b."""
+    ix0, iy0 = max(a[0], b[0]), max(a[1], b[1])
+    ix1, iy1 = min(a[2], b[2]), min(a[3], b[3])
+    if ix1 <= ix0 or iy1 <= iy0:
+        return 0.0
+    smaller = min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1]))
+    return (ix1 - ix0) * (iy1 - iy0) / smaller if smaller > 0 else 0.0
+
+
+def _label_candidate_regions(page):
+    """Cadres (objets vectoriels ou images) de taille étiquette sur une page pdfium.
+
+    Renvoie des rectangles (x0, y0, x1, y1) en points PDF, sans doublons ni cadres imbriqués,
+    en gardant les cadres de même taille (plusieurs étiquettes sur une page). Les grands
+    panneaux A4 (pochettes, notices) et les petites cases (adresse, mentions) sont écartés.
+    """
+    found = []
+    for obj in page.get_objects():
+        if "Text" in type(obj).__name__:
+            continue
+        try:
+            x0, y0, x1, y1 = obj.get_bounds()
+        except Exception:
+            continue
+        w_mm = abs(x1 - x0) / 72.0 * 25.4
+        h_mm = abs(y1 - y0) / 72.0 * 25.4
+        short, long_ = sorted((w_mm, h_mm))
+        if short < LABEL_MIN_SIDE_MM or long_ > LABEL_MAX_SIDE_MM:
+            continue
+        found.append((w_mm * h_mm, (float(min(x0, x1)), float(min(y0, y1)),
+                                    float(max(x0, x1)), float(max(y0, y1)))))
+    if not found:
+        return []
+    found.sort(key=lambda item: -item[0])
+    largest = found[0][0]
+    kept = []
+    for area, rect in found:
+        if area < largest * SAME_LABEL_AREA_RATIO:
+            continue
+        if any(_overlap_ratio(rect, other) > 0.5 for other in kept):
+            continue
+        kept.append(rect)
+    return kept
+
+
+def _reading_order(rects):
+    """Trie les étiquettes d'une page de haut en bas puis de gauche à droite (coordonnées PDF)."""
+    return sorted(rects, key=lambda r: (-round(((r[1] + r[3]) / 2.0) / 10.0), r[0]))
+
+
+def _fit_on_canvas(content, dpi=LABEL_DPI):
+    """Centre `content` sur une page blanche 100 × 150 mm en conservant ses proportions."""
     cw, ch = _canvas_size(dpi)
-    content = image
-    if crop:
-        box = content_bbox(image)
-        if box is not None:
-            content = image.copy(box)
     canvas = QImage(cw, ch, QImage.Format.Format_RGB32)
     canvas.fill(QColor("white"))
     scaled = content.scaled(cw, ch, Qt.AspectRatioMode.KeepAspectRatio,
@@ -206,9 +264,41 @@ def _sheet_to_canvas(image, dpi=LABEL_DPI, crop=True):
     return canvas
 
 
-def label_pages(pdf_path, article="", dpi=LABEL_DPI, crop=True, watermark=True):
-    """Retourne les images 10 × 15 cm (une par page) d'un PDF de bordereau.
+def _sheet_to_canvas(image, dpi=LABEL_DPI, crop=True):
+    """Repli : recadre les marges blanches de la page et l'ajuste au centre de l'étiquette."""
+    content = image
+    if crop:
+        box = content_bbox(image)
+        if box is not None:
+            content = image.copy(box)
+    return _fit_on_canvas(content, dpi)
 
+
+def _region_to_canvas(image, rect, page_w, page_h, angle, dpi=LABEL_DPI):
+    """Coupe l'image sur un cadre détecté (points PDF), pivote puis ajuste sur 100 × 150 mm."""
+    sx = image.width() / float(page_w)
+    sy = image.height() / float(page_h)
+    pad = LABEL_REGION_PAD_MM / 25.4 * 72.0
+    x0, y0, x1, y1 = rect[0] - pad, rect[1] - pad, rect[2] + pad, rect[3] + pad
+    px0 = max(0, int(math.floor(x0 * sx)))
+    px1 = min(image.width(), int(math.ceil(x1 * sx)))
+    py0 = max(0, int(math.floor(image.height() - y1 * sy)))
+    py1 = min(image.height(), int(math.ceil(image.height() - y0 * sy)))
+    if px1 - px0 < 8 or py1 - py0 < 8:
+        return None
+    content = image.copy(QRect(px0, py0, px1 - px0, py1 - py0))
+    if angle:
+        content = content.transformed(QTransform().rotate(angle),
+                                      Qt.TransformationMode.SmoothTransformation)
+    return _fit_on_canvas(content, dpi)
+
+
+def label_pages(pdf_path, article="", dpi=LABEL_DPI, crop=True, watermark=True):
+    """Retourne les images 10 × 15 cm d'un PDF de bordereau (une par étiquette du PDF).
+
+    Avec crop=True (défaut), chaque page est découpée sur son cadre d'étiquette détecté ;
+    une page contenant plusieurs étiquettes produit plusieurs images. Sans cadre, la page est
+    recadrée de ses marges blanches. Avec crop=False, la page entière est ajustée telle quelle.
     Lève une exception si le PDF est illisible (l'appelant décide de l'ignorer).
     """
     import pypdfium2 as pdfium
@@ -219,6 +309,18 @@ def label_pages(pdf_path, article="", dpi=LABEL_DPI, crop=True, watermark=True):
         for index in range(len(pdf)):
             page = pdf[index]
             try:
+                page_w, page_h = page.get_size()
+                try:
+                    rotation = int(page.get_rotation()) % 360
+                except Exception:
+                    rotation = 0
+                regions = []
+                angles = {}
+                if crop and rotation == 0:
+                    regions = _reading_order(_label_candidate_regions(page))
+                    for rect in regions:
+                        # cadre en paysage (Chronopost) : quart de tour pour le remettre en portrait
+                        angles[rect] = -90 if (rect[2] - rect[0]) > (rect[3] - rect[1]) else 0
                 bitmap = page.render(scale=dpi / 72.0)
             finally:
                 page.close()
@@ -226,10 +328,17 @@ def label_pages(pdf_path, article="", dpi=LABEL_DPI, crop=True, watermark=True):
                 rendered = _bitmap_to_image(bitmap)
             finally:
                 bitmap.close()
-            canvas = _sheet_to_canvas(rendered, dpi=dpi, crop=crop)
-            if watermark:
-                draw_watermark(canvas, article, dpi=dpi)
-            pages.append(canvas)
+            canvases = []
+            for rect in regions:
+                canvas = _region_to_canvas(rendered, rect, page_w, page_h, angles[rect], dpi)
+                if canvas is not None:
+                    canvases.append(canvas)
+            if not canvases:
+                canvases = [_sheet_to_canvas(rendered, dpi=dpi, crop=crop)]
+            for canvas in canvases:
+                if watermark:
+                    draw_watermark(canvas, article, dpi=dpi)
+                pages.append(canvas)
     finally:
         pdf.close()
     return pages
