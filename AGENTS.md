@@ -38,7 +38,7 @@ de commit en local sans push, et ne pas attendre la fin d'une série de modifica
   - Ne jamais supprimer ni affaiblir un test pour faire passer un commit : corriger le code.
   - Dépendances de test : `pip install -r requirements-dev.txt` (pytest 8.x — pytest 9 plante
     avec Python 3.10.0).
-- L'application est **100 % native** (v3.7) : plus de serveur Flask ni de JS à vérifier.
+- L'application est **100 % native** (v3.8) : plus de serveur Flask ni de JS à vérifier.
 - En complément, smoke natif manuel si utile : `VINTED_SMOKE_SECONDS=8` + `VINTED_NO_TRAY=1`,
   code de sortie 0 (déjà couvert par `tests/test_smoke.py`).
 - **CI** : `.github/workflows/tests.yml` lance `compileall` + `pytest` sur `windows-latest` à
@@ -53,7 +53,7 @@ de commit en local sans push, et ne pas attendre la fin d'une série de modifica
 - `packaging/BordereauxVentes.spec` : PyInstaller en mode « onefolder » (PySide6 + pypdf ;
   plus de webview, pystray ni PIL).
 - `packaging/installer.iss` : Inno Setup 7, installation **par utilisateur** (sans admin),
-  version 3.7.
+  version 3.8.
 - `packaging/build.ps1` : enchaîne PyInstaller → nettoyage de `dist\...\data` → Inno Setup.
 - Sorties (`dist/`, `build/`, `packaging/Output/`) : **non versionnées**.
 - `data/` ne doit **jamais** entrer dans le paquet ni dans l'installeur : il est exclu des deux.
