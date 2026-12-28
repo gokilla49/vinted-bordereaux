@@ -24,7 +24,7 @@
 | Ventes, statuts, catégories | `vinted/sales.py` | `LAB_*`, `STATUS_*`, `label_categories`, `sale_statuses`, `label_dt` |
 | Transporteurs, suivi de colis | `vinted/tracking.py` | `CARRIERS`, laposte/Vinted Go, `tracking_refresh` |
 | Suivi automatique en fond + réglage | `vinted/autotracking.py` | cycle horaire, `auto_tracking_config_set`, état dans `data/auto_tracking.json` |
-| Impression des bordereaux | `vinted/printing.py` | **10 × 15 cm** : `available_printers`/`resolve_printer` (choix enregistré, sinon imprimante d'étiquettes type « Y41BT Label », sinon défaut Windows), rendu des PDF avec `pypdfium2`, recadrage des marges blanches (`content_bbox`, seuil 245), ajustement centré sur une page 100 × 150 mm, filigrane gris clair du nom d'article (7 pt, bas gauche, 2,5 mm, texte tronqué), impression `QPrinter` (QtPrintSupport, un bordereau par page), `output_path` pour écrire un PDF de contrôle ; `LABEL_DPI = 300` (le pilote Y41BT est à 203 dpi) |
+| Impression des bordereaux | `vinted/printing.py` | **10 × 15 cm** : `available_printers`/`resolve_printer` (choix enregistré, sinon imprimante d'étiquettes type « Y41BT Label », sinon défaut Windows) ; **détection automatique du cadre d'étiquette** (`_label_candidate_regions` sur les objets vectoriels/images pdfium dont les deux côtés sont entre 70 et 175 mm : plus grande surface, cadres ≥ 85 % de celle-ci, dédoublonnage par recouvrement > 50 %, ordre de lecture `_reading_order`), `_region_to_canvas` coupe sur le cadre (+0,5 mm), applique un quart de tour -90° si le cadre est en paysage (Chronopost), `_fit_on_canvas` centre sans déformer sur la page 100 × 150 mm ; repli `_sheet_to_canvas` = recadrage des marges blanches (`content_bbox`, seuil 245) si aucun cadre, pages `/Rotate` ≠ 0 laissées au repli, une page à plusieurs étiquettes = plusieurs pages 10 × 15 ; familles réelles de l'app installée (17 PDF) : Mondial Relay/InPost 100,1 × 150,1 mm, Vinted Go 96,7 × 139,7 mm, Colissimo 100,5 × 120,5 mm, Chrono Relais/Chronopost 145,3 × 111,5 mm paysage pivoté ; filigrane gris clair du nom d'article (7 pt, bas gauche, 2,5 mm, texte tronqué) ; impression `QPrinter` (QtPrintSupport, un bordereau par page), `output_path` pour écrire un PDF de contrôle ; `LABEL_DPI = 300` (le pilote Y41BT est à 203 dpi) |
 | Fenêtre native | `vinted/ui/main_window.py` | fenêtre, **barre latérale** (`sidebar.py`) + barre supérieure responsive (menu ⋯ en étroit), page Bordereaux (toolbar 2 rangées, chips de catégories cliquables via `flow_layout.py`, bouton **Imprimer (n)** à côté de Fusionner), tray, instance unique (`data/app.lock`), suivi auto annoncé, synchro auto des mails (`_maybe_auto_sync`), bannière « mise à jour disponible », raccourcis clavier, journal, `run()` |
 | Barre latérale / flux | `vinted/ui/sidebar.py`, `flow_layout.py` | nav teal dégradée (étendue 226 px / icônes 68 px ; repli dès que la barre supérieure ne tient plus : `width < 1080` ou `width - 226 < TOPBAR_MIN 1030` ≈ 1256 px), `FlowLayout` (retour à la ligne des chips) |
 | Liste des bordereaux | `vinted/ui/labels_view.py` | **virtualisée** : `_LabelsModel` (modèle plat catégorie → groupe → ligne) + `LabelDelegate` (peinture QPainter + hit-test : case, boutons à icônes, lien, fusion de groupe) ; mode ligne (≥ 760 px) ↔ carte 2 étages (< 760 px) ↔ boutons icônes seules (< 520 px) ; liseré de catégorie, pills, états vides illustrés ; filtre catégorie, recherche, tri, compact |
@@ -78,10 +78,13 @@
     (activé dès qu'au moins un bordereau est coché), `MainWindow._print_ids` lit QSettings
     `printing/printer` et `printing/watermark`, puis `actions.print_labels` transmet à
     `printing.print_labels` le PDF et le nom d'article de chaque bordereau. Rendu `pypdfium2` à
-    300 dpi, marges blanches recadrées (une page A4 avec un bordereau dans un coin est
-    agrandie pour remplir l'étiquette), page **100 × 150 mm** via `QPrinter` (QtPrintSupport) et
-    son pilote Windows, un bordereau par page ; filigrane = nom d'article en 7 pt gris clair
-    semi-transparent en bas à gauche (2,5 mm des bords, tronqué si trop long). Carte
+    300 dpi ; **redimensionnement automatique** : sur une page A4, seul le cadre de l'étiquette
+    de transport est gardé (notice, preuve de dépôt, fiche destinataire et points de proximité
+    sont écartés), il est pivoté s'il est en paysage (Chronopost) puis ajusté sans déformation
+    et centré sur la page **100 × 150 mm** ; repli sur le contenu non blanc si aucun cadre ;
+    page envoyée via `QPrinter` (QtPrintSupport) et son pilote Windows, un bordereau par page ;
+    filigrane = nom d'article en 7 pt gris clair semi-transparent en bas à gauche (2,5 mm des
+    bords, tronqué si trop long). Carte
     **Réglages → Impression des bordereaux** : file d'impression (défaut « Automatique » =
     préfère une imprimante d'étiquettes, sinon défaut Windows) et case de filigrane, écrites
     immédiatement dans QSettings. Les bordereaux sans PDF sont ignorés et signalés.
@@ -175,15 +178,30 @@ powershell -NoProfile -File packaging\build.ps1
   d'article en bas à gauche, choix de l'imprimante et du filigrane dans **Réglages → Impression
   des bordereaux**, bouton **Imprimer (n)** dans la barre d'outils. Rendu PDF par `pypdfium2`
   (ajouté à `requirements.txt`, récupéré par PyInstaller via les hooks
-  `pypdfium2`/`pypdfium2_raw`), `QPrinter` + `PySide6.QtPrintSupport`. Tests : **45 pytest
-  verts** (7 nouveaux : `tests/test_printing.py` + 2 dans `test_ui.py`), CI verte : run
-  `52190380048` sur le commit `5970be6` (fonctionnalité) et `52190636671` sur `47bf40f` (docs).
-  Recette réelle du 28/12/2026 : une étiquette synthétique de test (« BORDEREAU DE TEST »,
-  aucune donnée client) a été envoyée par `printing.print_labels` à la file Windows
+  `pypdfium2`/`pypdfium2_raw`), `QPrinter` + `PySide6.QtPrintSupport`.
+  **Redimensionnement automatique (28/12/2026)** : analyse des 17 bordereaux PDF réels du
+  dossier `data/pdfs/` de l'application installée (lu sur demande explicite de l'utilisateur,
+  jamais commité) — quatre mises en page A4 : Colissimo 100,5 × 120,5 mm (pochette + notice
+  135 × 188 mm à côté, preuve de dépôt), Chrono Relais/Chronopost 145,3 × 111,5 mm en paysage
+  dans le bas de page (à pivoter), Mondial Relay/InPost 100,1 × 150,1 mm (fiche destinataire à
+  droite), Vinted Go 96,7 × 139,7 mm. La détection du cadre d'étiquette ignore notices et
+  autres panneaux, pivote les cadres paysage, remplit 100 × 150 mm sans déformation et gère
+  plusieurs étiquettes sur une page ; repli sur le recadrage des marges blanches. Sortie PDF
+  de contrôle des 17 réels : 17 pages en 99,8 × 149,9 mm ; planche contact des 17 sorties
+  contrôlée visuellement (hors dépôt). Tests : **49 pytest verts** (11 nouveaux depuis la
+  v3.7 : 9 dans `tests/test_printing.py` dont 4 pour la détection de cadre — Mondial Relay,
+  Colissimo, Chronopost pivoté, étiquettes multiples — et 2 dans `test_ui.py`), CI verte :
+  runs `52190380048` (commit `5970be6`), `52190636671` (`47bf40f`), `52190863690` (`6870123`)
+  et `52193008347` (`4c8bac8`, redimensionnement automatique). Recettes réelles du 28/12/2026
+  avec une étiquette synthétique de test (« BORDEREAU DE TEST », aucune donnée client) :
+  la première (étiquette simple) a été envoyée par `printing.print_labels` à la file Windows
   **« Y41BT Label »** (pilote LabelPrinter 1.1.3.1, USB001, format du ticket 100 × 150 mm,
   203 dpi) : `True, « 1 bordereau(x) envoyé(s) à "Y41BT Label". », 1 page`, file vide et
-  imprimante « Normal » après 3 s. Exécutable, installeur et release v3.8 **non construits**
-  (à faire uniquement sur demande explicite).
+  imprimante « Normal » après 3 s ; la seconde (page A4 type Colissimo avec notice noire à
+  droite, exclue par la détection de cadre) a été acceptée dans la file (1 page) puis
+  l'imprimante est passée hors ligne (`WorkOffline = True`) avant l'impression : le travail
+  de test a été annulé pour ne pas s'imprimer plus tard. Exécutable, installeur et release
+  v3.8 **non construits** (à faire uniquement sur demande explicite).
 - **v3.7 (27/12/2026)** : **mise à jour en un clic** — bouton « Mettre à jour maintenant » dans la
   bannière → télécharge l'installeur de la dernière release GitHub (asset, progression, taille et
   SHA-256 vérifiés), le lance en mode silencieux puis l'application se ferme ; l'installeur
