@@ -32,10 +32,11 @@
 | Graphiques natifs | `vinted/ui/charts.py` | `BarChart`, `LineChart`, `DonutChart` (QPainter) |
 | Vignettes photos | `vinted/ui/photos.py` | `PhotoCache` (réseau asynchrone + cache `data/photos/`), `Thumb`, `rounded_pixmap` ; le délégué de la liste et la page Ventes dessinent via le cache |
 | Dialogues | `vinted/ui/settings_dialog.py`, `tracking_dialog.py`, `toast.py` | réglages en cartes (boîte mail, suivi auto, synchro auto, **Impression des bordereaux** : imprimante + filigrane, maintenance) + liste des boîtes en cartes ; dialogue dimensionné à l'écran disponible à l'ouverture, 1 colonne < 860 px, formulaire qui ne déborde jamais horizontalement (rangées en FlowLayout, `WrapLongRows` en étroit) ; suivi d'un colis en cartes à icônes (« Copier », « Ouvrir + marquer envoyé ») ; toast flottant de confirmation |
-| Synchro IMAP, actions | `vinted/ui/sync.py`, `actions.py` | `sync_all`, marquer envoyé, suivi, suppression, fusion PDF, `print_labels` (bordereaux → PDF + article → `printing.print_labels`), import `.eml`, relance |
+| Aperçu avant impression | `vinted/ui/print_preview.py` | `PrintPreviewDialog(pages, printer_name, message, parent)` : vignettes `QListWidget` en mode icônes (92 × 138, « Page n »), grand aperçu `QLabel` recalculé au redimensionnement, légende « Page n / N », nom de l'imprimante (ou avertissement ambre), boutons **Annuler** / **Imprimer** (Imprimer désactivé sans page ou sans imprimante, bouton par défaut = Entrée) ; aucun envoi avant acceptation, Échap = annuler |
+| Synchro IMAP, actions | `vinted/ui/sync.py`, `actions.py` | `sync_all`, marquer envoyé, suivi, suppression, fusion PDF, `_label_print_jobs` (bordereaux → couples PDF + article, compte des ignorés), `preview_labels` (mêmes transformations que l'impression, rendu 150 dpi → liste de `QImage`), `print_labels` (→ `printing.print_labels`), import `.eml`, relance |
 | Thème | `vinted/ui/theme.py` | palette v2 « Vinted affirmé » (fond `#eef5f5`, carte `#ffffff`, encre `#0e2226`, gris `#42565a`, teal `#007782`, aqua `#00bfae`, ambre `#ffb000`, sidebar `#006b75`/`#00808c`, palette graphiques ardoise/teal), thème sombre équivalent, police de base 11 pt, QSS v2 (cartes radius 14, boutons dégradés, sidebar, `accountList`, `events`), icônes dessinées `icon`/`icon_pixmap`, `add_shadow` |
 | Empaquetage | `packaging/` | `BordereauxVentes.spec`, `installer.iss` (3.7), `build.ps1` |
-| Tests versionnés + CI | `tests/`, `.github/workflows/tests.yml` | pytest : `test_data.py`, `test_secrets.py`, `test_autosync.py`, `test_updates.py`, `test_printing.py` (sélection d'imprimante, rendu 10 × 15 cm, filigrane, sortie PDF, action), `test_ui.py` (Qt offscreen, dont bouton Imprimer et carte Réglages), `test_smoke.py` (lancement réel) ; `conftest.py` isole `VINTED_DATA`/QSettings ; CI `windows-latest` sur push/PR |
+| Tests versionnés + CI | `tests/`, `.github/workflows/tests.yml` | pytest : `test_data.py`, `test_secrets.py`, `test_autosync.py`, `test_updates.py`, `test_printing.py` (sélection d'imprimante, rendu 10 × 15 cm, filigrane, sortie PDF, action, détection du cadre d'étiquette, aperçu), `test_ui.py` (Qt offscreen, dont bouton Imprimer avec aperçu, dialogue d'aperçu et carte Réglages), `test_smoke.py` (lancement réel) ; `conftest.py` isole `VINTED_DATA`/QSettings ; CI `windows-latest` sur push/PR |
 | Ressources | `static/` | `icon.ico`, `icon.png` uniquement |
 
 ## 3. Fonctionnement (l'essentiel)
@@ -75,16 +76,20 @@
     `group`, `row`, `empty`) + délégué qui peint et teste les clics ; `set_query`/`set_sort`/
     `set_rows` ne reconstruisent qu'une liste Python (ms), aucun widget par ligne.
   - **Impression des bordereaux sélectionnés** : bouton **Imprimer (n)** dans la barre d'outils
-    (activé dès qu'au moins un bordereau est coché), `MainWindow._print_ids` lit QSettings
-    `printing/printer` et `printing/watermark`, puis `actions.print_labels` transmet à
-    `printing.print_labels` le PDF et le nom d'article de chaque bordereau. Rendu `pypdfium2` à
-    300 dpi ; **redimensionnement automatique** : sur une page A4, seul le cadre de l'étiquette
-    de transport est gardé (notice, preuve de dépôt, fiche destinataire et points de proximité
-    sont écartés), il est pivoté s'il est en paysage (Chronopost) puis ajusté sans déformation
-    et centré sur la page **100 × 150 mm** ; repli sur le contenu non blanc si aucun cadre ;
-    page envoyée via `QPrinter` (QtPrintSupport) et son pilote Windows, un bordereau par page ;
-    filigrane = nom d'article en 7 pt gris clair semi-transparent en bas à gauche (2,5 mm des
-    bords, tronqué si trop long). Carte
+    (activé dès qu'au moins un bordereau est coché). `MainWindow._print_ids` lit QSettings
+    `printing/printer` et `printing/watermark`, puis affiche **d'abord** `PrintPreviewDialog` avec
+    les pages rendues par `actions.preview_labels` (150 dpi, mêmes transformations que
+    l'impression) et le nom de l'imprimante résolue ; curseur d'attente pendant les rendus.
+    **Rien n'est envoyé avant « Imprimer »** dans l'aperçu ; « Annuler » n'imprime rien. Après
+    acceptation seulement, `actions.print_labels` transmet à `printing.print_labels` le PDF et le
+    nom d'article de chaque bordereau. Rendu `pypdfium2` à 300 dpi ; **redimensionnement
+    automatique** : sur une page A4, seul le cadre de l'étiquette de transport est gardé
+    (notice, preuve de dépôt, fiche destinataire et points de proximité sont écartés), il est
+    pivoté s'il est en paysage (Chronopost) puis ajusté sans déformation et centré sur la page
+    **100 × 150 mm** ; repli sur le contenu non blanc si aucun cadre ; page envoyée via `QPrinter`
+    (QtPrintSupport) et son pilote Windows, un bordereau par page ; filigrane = nom d'article en
+    7 pt gris clair semi-transparent en bas à gauche (2,5 mm des bords, tronqué si trop long).
+    Carte
     **Réglages → Impression des bordereaux** : file d'impression (défaut « Automatique » =
     préfère une imprimante d'étiquettes, sinon défaut Windows) et case de filigrane, écrites
     immédiatement dans QSettings. Les bordereaux sans PDF sont ignorés et signalés.
@@ -188,11 +193,21 @@ powershell -NoProfile -File packaging\build.ps1
   autres panneaux, pivote les cadres paysage, remplit 100 × 150 mm sans déformation et gère
   plusieurs étiquettes sur une page ; repli sur le recadrage des marges blanches. Sortie PDF
   de contrôle des 17 réels : 17 pages en 99,8 × 149,9 mm ; planche contact des 17 sorties
-  contrôlée visuellement (hors dépôt). Tests : **49 pytest verts** (11 nouveaux depuis la
-  v3.7 : 9 dans `tests/test_printing.py` dont 4 pour la détection de cadre — Mondial Relay,
-  Colissimo, Chronopost pivoté, étiquettes multiples — et 2 dans `test_ui.py`), CI verte :
-  runs `52190380048` (commit `5970be6`), `52190636671` (`47bf40f`), `52190863690` (`6870123`)
-  et `52193008347` (`4c8bac8`, redimensionnement automatique). Recettes réelles du 28/12/2026
+  contrôlée visuellement (hors dépôt).
+  **Aperçu avant impression (28/12/2026)** : au clic sur **Imprimer (n)**, `MainWindow._print_ids`
+  rend d'abord les pages finales avec `actions.preview_labels` (150 dpi, mêmes recadrage,
+  rotation et filigrane) et ouvre `PrintPreviewDialog` (`vinted/ui/print_preview.py`) : vignettes
+  de toutes les pages, grand aperçu de la page choisie, « Page n / N », imprimante qui recevra
+  le travail. L'impression réelle (`actions.print_labels` → `printing.print_labels`) n'est
+  lancée qu'après **Imprimer** ; **Annuler** n'imprime rien ; sans imprimante détectée, le
+  bouton Imprimer de l'aperçu est désactivé. `printing.render_labels` factorise le rendu sans
+  impression. Tests : **51 pytest verts** (13 nouveaux depuis la v3.7 : 10 dans
+  `tests/test_printing.py` dont 4 pour la détection de cadre — Mondial Relay, Colissimo,
+  Chronopost pivoté, étiquettes multiples — et 1 pour l'aperçu ; 3 dans `test_ui.py` : flux du
+  bouton Imprimer avec aperçu/annulation/échec, dialogue d'aperçu et carte Réglages), CI verte :
+  runs `52190380048` (`5970be6`), `52190636671` (`47bf40f`), `52190863690` (`6870123`),
+  `52193008347` (`4c8bac8`, redimensionnement automatique) et `52194835560` (`5215a30`,
+  aperçu avant impression). Recettes réelles du 28/12/2026
   avec une étiquette synthétique de test (« BORDEREAU DE TEST », aucune donnée client) :
   la première (étiquette simple) a été envoyée par `printing.print_labels` à la file Windows
   **« Y41BT Label »** (pilote LabelPrinter 1.1.3.1, USB001, format du ticket 100 × 150 mm,
