@@ -317,24 +317,15 @@ def _http_get(url, headers, timeout):
     return curl_requests.get(url, impersonate="chrome", timeout=timeout, headers=headers)
 
 
-def fetch_current_user(token=None, base=None, timeout=15, force=False, use_cache=True):
-    """Récupère les informations du compte connecté. Lève `VintedApiError` en cas d'échec.
+def _api_json_get(url, token=None, timeout=15):
+    """GET JSON authentifié (Bearer, empreinte Chrome) avec toutes les protections.
 
-    Renvoie d'abord le profil en cache s'il existe pour ce jeton et n'a pas dépassé le TTL
-    (aucune requête dans ce cas). Sinon une seule requête, munie du jeton en en-tête
-    `Authorization: Bearer` (le cookie `access_token_web`, lui, déclenche le challenge
-    Cloudflare), espacée des précédentes et bloquée pendant une pause anti-blocage.
-    `force=True` ignore le cache ; `use_cache=False` le désactive pour cet appel.
-    Aucune recherche d'article, aucun retry automatique sur 429/403.
+    Retourne le JSON décodé ; lève `VintedApiError`. Une requête à la fois, espacée des
+    précédentes, bloquée pendant une pause anti-blocage. Aucun retry sur 429/403.
     """
     tok = (token if token is not None else token_get()).strip()
     if not tok:
         raise VintedApiError("Aucun jeton Vinted enregistré.", kind="missing")
-    if use_cache and not force:
-        cached = cache_get(tok)
-        if cached is not None:
-            return cached
-    url = (base or API_BASE).rstrip("/") + "/users/current"
     headers = {"Accept": "application/json", "Accept-Language": "fr-FR,fr;q=0.9",
                "Authorization": f"Bearer {tok}"}
     with _LOCK:
@@ -359,14 +350,213 @@ def fetch_current_user(token=None, base=None, timeout=15, force=False, use_cache
                 data = json.loads(text)
             except ValueError:
                 raise VintedApiError("Réponse Vinted illisible.", kind="unexpected")
-            user = normalize_user(data)
-            cache_save(user, tok)
             _mark_success()
-            return user
+            return data
         message, kind, cooldown = _classify_http_error(code, resp_headers, text)
         if cooldown > 0:
             _start_cooldown(cooldown)
         raise VintedApiError(_redact(message, tok), kind=kind)
+
+
+def fetch_current_user(token=None, base=None, timeout=15, force=False, use_cache=True):
+    """Récupère les informations du compte connecté. Lève `VintedApiError` en cas d'échec.
+
+    Renvoie d'abord le profil en cache s'il existe pour ce jeton et n'a pas dépassé le TTL
+    (aucune requête dans ce cas). Sinon une seule requête, munie du jeton en en-tête
+    `Authorization: Bearer` (le cookie `access_token_web`, lui, déclenche le challenge
+    Cloudflare), espacée des précédentes et bloquée pendant une pause anti-blocage.
+    `force=True` ignore le cache ; `use_cache=False` le désactive pour cet appel.
+    Aucune recherche d'article, aucun retry automatique sur 429/403.
+    """
+    tok = (token if token is not None else token_get()).strip()
+    if not tok:
+        raise VintedApiError("Aucun jeton Vinted enregistré.", kind="missing")
+    if use_cache and not force:
+        cached = cache_get(tok)
+        if cached is not None:
+            return cached
+    url = (base or API_BASE).rstrip("/") + "/users/current"
+    data = _api_json_get(url, tok, timeout)
+    user = normalize_user(data)
+    cache_save(user, tok)
+    return user
+
+
+# ---------- bordereaux d'envoi (action « Obtenir le bordereau d'envoi ») ----------
+DEFAULT_LABEL_RETRY = 12 * 3600
+
+
+def _messaging_base():
+    """Base de la messagerie Vinted (api.vinted.fr/messaging/main), surchargeable."""
+    override = os.environ.get("VINTED_MESSAGING_BASE")
+    if override:
+        return override.rstrip("/")
+    domain = API_BASE.split("//", 1)[-1].split("/", 1)[0]
+    if domain.startswith("www."):
+        domain = domain[4:]
+    return f"https://api.{domain}/messaging/main"
+
+
+def _label_requests_file():
+    return _token_file().with_name("label_requests.json")
+
+
+def _load_label_requests():
+    try:
+        data = json.loads(_label_requests_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"requests": {}}
+    if not isinstance(data, dict) or not isinstance(data.get("requests"), dict):
+        return {"requests": {}}
+    return data
+
+
+def _save_label_requests(state):
+    try:
+        _label_requests_file().write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _find_key(obj, key):
+    """Première valeur non vide de la clé `key` dans un JSON imbriqué (dict/list)."""
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if k == key and v not in (None, ""):
+                return v
+            found = _find_key(v, key)
+            if found is not None:
+                return found
+    elif isinstance(obj, list):
+        for item in obj:
+            found = _find_key(item, key)
+            if found is not None:
+                return found
+    return None
+
+
+def fetch_transaction(transaction_id, token=None, timeout=15):
+    """Lit une transaction vendeur : état, expédition, suivi. Lève `VintedApiError`."""
+    tok = (token if token is not None else token_get()).strip()
+    tid = str(transaction_id or "").strip()
+    if not tid.isdigit():
+        raise VintedApiError("Numéro de transaction Vinted invalide.", kind="invalid")
+    data = _api_json_get(f"{API_BASE}/transactions/{tid}", tok, timeout)
+    tr = data.get("transaction") if isinstance(data, dict) else None
+    if not isinstance(tr, dict):
+        raise VintedApiError("Transaction Vinted introuvable.", kind="not_found")
+    sh = tr.get("shipment") if isinstance(tr.get("shipment"), dict) else {}
+    return {
+        "id": tid,
+        "status": tr.get("status"),
+        "status_title": tr.get("status_title") or "",
+        "user_side": tr.get("user_side") or "",
+        "title": tr.get("title") or tr.get("item_title") or "",
+        "shipment_id": str(sh.get("id") or ""),
+        "shipment_status": sh.get("status"),
+        "tracking": str(sh.get("tracking_code") or sh.get("tracking_number") or ""),
+        "label_type": sh.get("label_type") or sh.get("label_format") or "",
+    }
+
+
+def request_shipping_label(transaction_id, token=None, timeout=15):
+    """Équivalent du bouton « Obtenir le bordereau d'envoi » de Vinted.
+
+    Vinted génère alors le bordereau et l'envoie par e-mail : c'est le flux e-mail existant
+    qui récupère ensuite le PDF. Renvoie {transaction_id, shipment_id, label_url, tracking}.
+    """
+    tok = (token if token is not None else token_get()).strip()
+    tr = fetch_transaction(transaction_id, tok, timeout)
+    sid = tr.get("shipment_id") or ""
+    if not sid.isdigit():
+        raise VintedApiError("Aucune expédition associée à cette transaction.", kind="no_label")
+    data = _api_json_get(f"{API_BASE}/shipments/{sid}/label_url", tok, timeout)
+    label_url = data.get("label_url") if isinstance(data, dict) else None
+    return {"transaction_id": tr["id"], "shipment_id": sid, "label_url": label_url,
+            "tracking": tr.get("tracking") or "", "status": tr.get("status")}
+
+
+def find_orders_to_ship(token=None, timeout=15, limit=10):
+    """N° de transaction des commandes vendeur « à expédier » (messagerie Vinted)."""
+    tok = (token if token is not None else token_get()).strip()
+    base = _messaging_base()
+    data = _api_json_get(f"{base}/inbox?filter=orders_todo", tok, timeout)
+    conversations = data.get("conversations") if isinstance(data, dict) else None
+    order_ids = []
+    for conv in (conversations or [])[:max(0, int(limit))]:
+        if not isinstance(conv, dict) or not conv.get("id"):
+            continue
+        if conv.get("conversation_type") not in (None, "order"):
+            continue
+        detail = _api_json_get(f"{base}/conversations/{conv['id']}", tok, timeout)
+        oid = _find_key(detail, "order_id")
+        if oid and str(oid) not in order_ids:
+            order_ids.append(str(oid))
+    return order_ids
+
+
+def request_pending_labels(token=None, timeout=15, limit=5, retry_after=None):
+    """Demande le bordereau des commandes à expédier, sans doublon.
+
+    Vinted envoie ensuite chaque bordereau par e-mail. Une transaction déjà demandée n'est
+    pas redemandée avant `retry_after` (12 h par défaut). Renvoie un résumé :
+    {"ok", "requested", "skipped", "failed", "orders", "message"}.
+    """
+    tok = (token if token is not None else token_get()).strip()
+    if not tok:
+        return {"ok": False, "requested": 0, "skipped": 0, "failed": 0, "orders": [],
+                "message": "Aucun jeton Vinted enregistré."}
+    if retry_after is None:
+        retry_after = DEFAULT_LABEL_RETRY
+    state = _load_label_requests()
+    requests = state.get("requests") or {}
+    now = time.time()
+    try:
+        order_ids = find_orders_to_ship(tok, timeout, limit=limit + 5)
+    except VintedApiError as exc:
+        return {"ok": False, "requested": 0, "skipped": 0, "failed": 0, "orders": [],
+                "message": str(exc), "kind": exc.kind}
+    requested = skipped = failed = 0
+    orders = []
+    for tid in order_ids:
+        if requested + failed >= limit:
+            break
+        prev = requests.get(tid)
+        if isinstance(prev, dict):
+            try:
+                if now - float(prev.get("at") or 0) < retry_after:
+                    skipped += 1
+                    continue
+            except (TypeError, ValueError):
+                pass
+        try:
+            res = request_shipping_label(tid, tok, timeout)
+        except VintedApiError as exc:
+            failed += 1
+            orders.append({"transaction_id": tid, "error": str(exc), "kind": exc.kind})
+            if exc.kind in ("missing", "auth", "blocked", "cooldown"):
+                break
+            continue
+        requested += 1
+        requests[tid] = {"at": time.time(), "shipment_id": res["shipment_id"],
+                         "label_url": res.get("label_url"), "tracking": res.get("tracking") or ""}
+        orders.append(res)
+    if len(requests) > 300:
+        recent = sorted(requests.items(), key=lambda kv: float((kv[1] or {}).get("at") or 0),
+                        reverse=True)[:300]
+        requests = dict(recent)
+    state["requests"] = requests
+    _save_label_requests(state)
+    parts = []
+    if requested:
+        parts.append(f"{requested} bordereau(x) demandé(s) à Vinted (ils arrivent par e-mail)")
+    if skipped:
+        parts.append(f"{skipped} déjà demandé(s)")
+    if failed:
+        parts.append(f"{failed} échec(s)")
+    return {"ok": requested > 0 or skipped > 0, "requested": requested, "skipped": skipped,
+            "failed": failed, "orders": orders,
+            "message": " · ".join(parts) or "Aucune commande à expédier."}
 
 
 # ---------- normalisation ----------

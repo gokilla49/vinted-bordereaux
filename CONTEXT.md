@@ -25,7 +25,7 @@
 | Mots de passe (chiffrement) | `vinted/secrets.py` | DPAPI Windows (`CryptProtectData`), format `dpapi:<base64>`, ancien clair lisible, `VINTED_PLAIN_SECRETS=1` |
 | Synchro auto des boîtes mail | `vinted/autosync.py` | réglage `mail_sync` dans `settings.json`, état `data/auto_sync.json`, `auto_sync_due()` |
 | Mise à jour | `vinted/updates.py` | dernière release GitHub (dépôt privé → jeton `gh`/`GH_TOKEN`), `is_newer`, `check_for_update`, `latest_release` (assets), `installer_asset`, `download_update` (téléchargement en flux + vérification SHA-256/taille), `launch_installer` (`/SILENT`) |
-| API Vinted (compte) | `vinted/vinted_api.py` | lecture seule : `GET /api/v2/users/current`, jeton `access_token_web` envoyé **uniquement en `Authorization: Bearer`** (le cookie déclenche le challenge Cloudflare), requête via **curl_cffi** (`impersonate="chrome"`, empreinte TLS navigateur ; un urllib nu reçoit une page HTML 403 Cloudflare), `fetch_current_user`, `normalize_user`, `account_summary`, `VintedApiError` (`missing`/`auth`/`blocked`/`cooldown`/`network`/`unexpected`) ; jeton chiffré DPAPI dans `data/vinted_api/secret` (`token_get`/`token_set`/`has_token`) ; aucune recherche d'articles, aucune écriture. **Anti-blocage** : écart minimal entre requêtes (`VINTED_API_MIN_INTERVAL`, 5 s par défaut), pause persistante dans `data/vinted_api/state.json` après 429 (15 min) ou 403 HTML anti-bot (1 h, `Retry-After` respecté), verrou une requête à la fois, jeton caviardé dans les erreurs, aucun retry sur 429/403. **Cache** du profil dans `data/vinted_api/cache.json` (TTL 24 h via `VINTED_API_CACHE_TTL`, lié à l'empreinte SHA-256 du jeton, jamais le jeton ; `cache_get`/`cache_save`/`cache_clear`/`cache_age`), servi avant toute requête |
+| API Vinted (compte) | `vinted/vinted_api.py` | lecture seule : `GET /api/v2/users/current`, jeton `access_token_web` envoyé **uniquement en `Authorization: Bearer`** (le cookie déclenche le challenge Cloudflare), requête via **curl_cffi** (`impersonate="chrome"`, empreinte TLS navigateur ; un urllib nu reçoit une page HTML 403 Cloudflare), `fetch_current_user`, `normalize_user`, `account_summary`, `VintedApiError` (`missing`/`auth`/`blocked`/`cooldown`/`network`/`unexpected`) ; jeton chiffré DPAPI dans `data/vinted_api/secret` (`token_get`/`token_set`/`has_token`) ; aucune recherche d'articles, aucune écriture. **Anti-blocage** : écart minimal entre requêtes (`VINTED_API_MIN_INTERVAL`, 5 s par défaut), pause persistante dans `data/vinted_api/state.json` après 429 (15 min) ou 403 HTML anti-bot (1 h, `Retry-After` respecté), verrou une requête à la fois, jeton caviardé dans les erreurs, aucun retry sur 429/403. **Cache** du profil dans `data/vinted_api/cache.json` (TTL 24 h via `VINTED_API_CACHE_TTL`, lié à l'empreinte SHA-256 du jeton, jamais le jeton ; `cache_get`/`cache_save`/`cache_clear`/`cache_age`), servi avant toute requête. **Bordereau d'envoi** : `fetch_transaction(tid)` lit `GET /api/v2/transactions/<id>` (bloc `shipment`), `request_shipping_label(tid)` fait l'action du bouton « Obtenir le bordereau d'envoi » = `GET /api/v2/shipments/<shipment_id>/label_url` (GET uniquement ; POST/PUT → 404) — Vinted génère alors le bordereau et l'envoie **par e-mail** (le flux e-mail existant le récupère) ; `find_orders_to_ship` lit la messagerie `api.<domaine>/messaging/main` (`inbox?filter=orders_todo` puis détail de conversation → `order_id`) ; `request_pending_labels` demande les bordereaux sans doublon (`data/vinted_api/label_requests.json`, 12 h par transaction, 5 max/appel, arrêt sur 401/403/429) |
 | Ventes, statuts, catégories | `vinted/sales.py` | `LAB_*`, `STATUS_*`, `label_categories`, `sale_statuses`, `label_dt` |
 | Transporteurs, suivi de colis | `vinted/tracking.py` | `CARRIERS`, laposte/Vinted Go, `tracking_refresh` |
 | Suivi automatique en fond + réglage | `vinted/autotracking.py` | cycle horaire, `auto_tracking_config_set`, état dans `data/auto_tracking.json` |
@@ -193,11 +193,26 @@ powershell -NoProfile -File packaging\build.ps1
   ou expiré (TTL 24 h, `VINTED_API_CACHE_TTL` ; `force=True` pour ignorer) ; le cache est lié à
   l'empreinte SHA-256 du jeton (jamais le jeton) et effacé quand on oublie le jeton ;
   l'interface ouvre directement le profil en cache et indique « aucune requête envoyée ».
-  Tests : **74 pytest verts** (16 dans `tests/test_vinted_api.py` — stockage du jeton,
+  **Bordereau d'envoi automatique (28/12/2026)** : quand la synchro e-mail détecte une nouvelle
+  vente (mail « vendu ») et qu'un jeton Vinted est enregistré, `sync_all` appelle
+  `vinted_api.request_pending_labels()` : la messagerie Vinted (`inbox?filter=orders_todo`)
+  donne les commandes à expédier, puis `request_shipping_label` fait le GET
+  `/api/v2/shipments/<shipment_id>/label_url` (équivalent du bouton « Obtenir le bordereau
+  d'envoi » de Vinted) ; Vinted génère alors le bordereau et l'envoie **par e-mail**, que la
+  synchro suivante importe comme d'habitude (pas de nouveau téléchargement dans l'appli).
+  Anti-doublon : `data/vinted_api/label_requests.json` (12 h par transaction, 5 demandes max
+  par appel, arrêt sur 401/403/429), même temporisation/pause que le reste. Vérifié en réel :
+  `fetch_transaction` lit les transactions de ton compte (shipment id) et `GET .../label_url`
+  répond `code 0` (GET seul ; POST/PUT → 404) ; la demande effective sera confirmée à la
+  prochaine vente. Vue « data » de la version installée : 17 bordereaux et 19 ventes
+  (transactions lues avec succès, toutes déjà livrées — donc aucun bordereau à redemander).
+  Tests : **81 pytest verts** (23 dans `tests/test_vinted_api.py` — stockage du jeton,
   normalisation du profil, appel réussi via Bearer + curl_cffi, erreurs 401/403/429/réseau,
   pause persistante, temporisation, caviardage, réponse illisible, cache réutilisé sans réseau,
-  expiration/forçage, effacement du cache — et 3 dans `test_ui.py` : connexion réussie + échec
-  sans enregistrement, carte réactive large/étroit, affichage depuis le cache sans requête).
+  expiration/forçage, effacement du cache, transaction/expédition lue, action label_url,
+  découverte des commandes à expédier, anti-doublon, arrêt sur blocage, déclenchement par
+  synchro d'une nouvelle vente — et 3 dans `test_ui.py` : connexion réussie + échec sans
+  enregistrement, carte réactive large/étroit, affichage depuis le cache sans requête).
 - **v3.5 : refonte UI « Vinted affirmé » terminée** (phases A à F de `PLAN_UI.md`, 27 tests) —
   palette v2 (fond teinté, aqua/ambre, tokens), QSS v2 (cartes radius 14, boutons dégradés),
   icônes dessinées (`theme.icon`), ombres, anneau « Éditorial G1 » ; barre latérale gauche teal

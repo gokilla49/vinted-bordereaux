@@ -9,7 +9,7 @@ import imaplib
 from datetime import datetime
 from email import policy
 
-from vinted import accounts, tracking
+from vinted import accounts, tracking, vinted_api
 from vinted.mailbox import auth_problem, imap_connect, imap_hint, mailbox_arg
 from vinted.sales import ingest
 from vinted.storage import db_load, db_save
@@ -73,6 +73,17 @@ def sync_all(days=None, with_tracking=True):
             resultats[aid] = {"error": str(e)[:160]}
         db_save(db)
 
+    # Nouvelle(s) vente(s) détectée(s) par e-mail : demande automatique du bordereau à Vinted
+    # (action « Obtenir le bordereau d'envoi »). Vinted envoie ensuite le PDF par e-mail ;
+    # la synchro suivante l'importe comme d'habitude.
+    vinted_labels = None
+    if total_sale > 0:
+        try:
+            if vinted_api.has_token():
+                vinted_labels = vinted_api.request_pending_labels()
+        except Exception:
+            vinted_labels = None
+
     suivi = {"checked": 0, "shipped": 0}
     if with_tracking:
         try:
@@ -86,7 +97,10 @@ def sync_all(days=None, with_tracking=True):
     message = f"{total_lab} bordereau(x), {total_sale} vente(s), {total_done} finalisation(s)"
     if suivi.get("checked"):
         message += f" · {suivi['checked']} suivi(s) vérifié(s)"
+    if vinted_labels and (vinted_labels.get("requested") or vinted_labels.get("failed")):
+        message += " · " + str(vinted_labels.get("message") or "")
     if ko:
         message += f" · {ok_count}/{len(resultats)} boîte(s) lue(s) · échec : " + " ; ".join(ko)
     return {"ok": ok_count > 0, "message": message, "accounts": resultats,
-            "labels": total_lab, "sales": total_sale, "completed": total_done, "tracking": suivi}
+            "labels": total_lab, "sales": total_sale, "completed": total_done, "tracking": suivi,
+            "vinted_labels": vinted_labels}

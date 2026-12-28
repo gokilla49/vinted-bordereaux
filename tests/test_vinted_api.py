@@ -230,3 +230,138 @@ def test_forgetting_token_clears_cache():
     vinted_api.token_set("")
     assert vinted_api.cache_get("un-jeton") is None
     assert not (storage.DATA / "vinted_api" / "cache.json").exists()
+
+
+# ---------- bordereau d'envoi (action « Obtenir le bordereau d'envoi ») ----------
+def test_fetch_transaction_extracts_shipment(monkeypatch):
+    payload = {"transaction": {"id": 42, "status": 100, "status_title": "À expédier",
+                               "user_side": "seller", "title": "PULL",
+                               "shipment": {"id": 801, "status": 100, "tracking_code": "ABC123",
+                                            "label_type": "label"}}}
+    get = _ok(payload)
+    monkeypatch.setattr(vinted_api.curl_requests, "get", get)
+    tr = vinted_api.fetch_transaction("42", token="t")
+    assert tr["id"] == "42" and tr["shipment_id"] == "801"
+    assert tr["tracking"] == "ABC123" and tr["user_side"] == "seller"
+    assert get.call_args.args[0].endswith("/api/v2/transactions/42")
+
+
+def test_request_shipping_label_calls_label_url(monkeypatch):
+    tr_payload = {"transaction": {"id": 42, "status": 100, "user_side": "seller",
+                                   "shipment": {"id": 801}}}
+    label_payload = {"label_url": "https://www.vinted.fr/shipments/801/label.pdf", "code": 0}
+    get = mock.MagicMock(side_effect=[_FakeResp(200, payload=tr_payload),
+                                      _FakeResp(200, payload=label_payload)])
+    monkeypatch.setattr(vinted_api.curl_requests, "get", get)
+    res = vinted_api.request_shipping_label("42", token="t")
+    assert res["shipment_id"] == "801"
+    assert res["label_url"].endswith("label.pdf")
+    urls = [c.args[0] for c in get.call_args_list]
+    assert urls[0].endswith("/api/v2/transactions/42")
+    assert urls[1].endswith("/api/v2/shipments/801/label_url")
+
+
+def test_request_shipping_label_without_shipment(monkeypatch):
+    monkeypatch.setattr(vinted_api.curl_requests, "get", _ok({"transaction": {"id": 5}}))
+    with pytest.raises(vinted_api.VintedApiError) as exc:
+        vinted_api.request_shipping_label("5", token="t")
+    assert exc.value.kind == "no_label"
+
+
+def test_find_orders_to_ship_reads_messaging(monkeypatch):
+    inbox = {"conversations": [{"id": "uuid-1", "conversation_type": "order"},
+                               {"id": "uuid-2", "conversation_type": "order"}]}
+    detail1 = {"data": {"order_id": "111", "escrow_order_id": "111"}}
+    detail2 = {"data": {"order_id": "222"}}
+    get = mock.MagicMock(side_effect=[_FakeResp(200, payload=inbox),
+                                      _FakeResp(200, payload=detail1),
+                                      _FakeResp(200, payload=detail2)])
+    monkeypatch.setattr(vinted_api.curl_requests, "get", get)
+    assert vinted_api.find_orders_to_ship(token="t") == ["111", "222"]
+    inbox_url = get.call_args_list[0].args[0]
+    assert "messaging/main/inbox?filter=orders_todo" in inbox_url
+
+
+def test_request_pending_labels_requests_once(monkeypatch):
+    inbox = {"conversations": [{"id": "uuid-1", "conversation_type": "order"}]}
+    detail = {"data": {"order_id": "111"}}
+    tr_payload = {"transaction": {"id": 111, "status": 100, "user_side": "seller",
+                                   "shipment": {"id": 801}}}
+    label_payload = {"label_url": "https://www.vinted.fr/shipments/801/label.pdf", "code": 0}
+    get = mock.MagicMock(side_effect=[_FakeResp(200, payload=inbox),
+                                      _FakeResp(200, payload=detail),
+                                      _FakeResp(200, payload=tr_payload),
+                                      _FakeResp(200, payload=label_payload)])
+    monkeypatch.setattr(vinted_api.curl_requests, "get", get)
+    secret_token = "JETON-SECRET-UNIQUE-XYZ"
+    res = vinted_api.request_pending_labels(token=secret_token)
+    assert res["requested"] == 1 and res["failed"] == 0
+    assert get.call_count == 4
+    state = json.loads((storage.DATA / "vinted_api" / "label_requests.json").read_text(encoding="utf-8"))
+    assert "111" in state["requests"]
+    assert secret_token not in json.dumps(state), "le jeton ne doit jamais être dans l'état"
+
+    # 2e passage : la demande n'est pas redoublée (uniquement inbox + détail lus)
+    get2 = mock.MagicMock(side_effect=[_FakeResp(200, payload=inbox),
+                                       _FakeResp(200, payload=detail)])
+    monkeypatch.setattr(vinted_api.curl_requests, "get", get2)
+    res2 = vinted_api.request_pending_labels(token=secret_token)
+    assert res2["requested"] == 0 and res2["skipped"] == 1
+    assert get2.call_count == 2
+
+
+def test_request_pending_labels_stops_on_block(monkeypatch):
+    monkeypatch.setattr(vinted_api.curl_requests, "get", _err(429))
+    res = vinted_api.request_pending_labels(token="t")
+    assert res["ok"] is False and res["requested"] == 0
+    assert res.get("kind") == "blocked"
+
+
+def test_sync_all_requests_vinted_label_on_new_sale(monkeypatch):
+    from vinted import accounts
+    from vinted.ui import sync as sync_mod
+
+    db = storage.db_load()
+    accounts.upsert_account(db, {"label": "Boîte A", "host": "imap.example.fr", "port": 993,
+                                 "user": "a@b.fr", "password": "secret", "folder": "INBOX",
+                                 "days": 90, "active": True})
+    storage.db_save(db)
+
+    raw = (b"From: no-reply@vinted.fr\r\nTo: a@b.fr\r\n"
+           b"Subject: Ton article s'est vendu !\r\n"
+           b"Date: Mon, 28 Dec 2026 12:00:00 +0100\r\n"
+           b"Message-ID: <sale@example.fr>\r\n"
+           b"Content-Type: text/plain; charset=utf-8\r\n\r\n"
+           + "PULL ROUGE a acheté ton article\r\nPULL ROUGE\r\n10,00 €\r\n".encode("utf-8"))
+
+    class FakeIMAP:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def login(self, *args):
+            return "OK", [b""]
+
+        def select(self, *args, **kwargs):
+            return "OK", [b"1"]
+
+        def uid(self, cmd, *args):
+            if cmd == "search":
+                return "OK", [b"1"]
+            if cmd == "fetch":
+                return "OK", [(b"1 (BODY[]", raw)]
+            return "OK", [b""]
+
+    monkeypatch.setattr(sync_mod, "imap_connect", lambda cfg, **k: FakeIMAP())
+    monkeypatch.setattr(sync_mod.vinted_api, "has_token", lambda: True)
+    called = []
+    monkeypatch.setattr(sync_mod.vinted_api, "request_pending_labels",
+                        lambda *a, **k: called.append(1) or {
+                            "requested": 1, "skipped": 0, "failed": 0,
+                            "message": "1 bordereau(x) demandé(s) à Vinted (ils arrivent par e-mail)"})
+    res = sync_mod.sync_all(with_tracking=False)
+    assert res["sales"] == 1
+    assert called, "la demande de bordereau doit être déclenchée par une nouvelle vente"
+    assert "bordereau(x) demandé(s)" in res["message"]
