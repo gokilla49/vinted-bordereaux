@@ -315,7 +315,9 @@ class SettingsDialog(QDialog):
         cl.addWidget(self._section_title("Compte Vinted", "user", 14))
         vinted_intro = QLabel("Connecte l'application à ton compte Vinted pour afficher ton profil "
                               "(pseudo, note, avis, abonnés, articles…). Lecture seule : aucune "
-                              "recherche d'articles, aucun bot, aucune action automatique.")
+                              "recherche d'articles, aucun bot, aucune action automatique. Les "
+                              "requêtes sont espacées et mises en pause automatiquement en cas "
+                              "de blocage.")
         vinted_intro.setObjectName("muted")
         vinted_intro.setWordWrap(True)
         vinted_intro.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
@@ -630,7 +632,12 @@ class SettingsDialog(QDialog):
     def _load_vinted(self):
         self.vinted_token.clear()
         self.vinted_forget_btn.setEnabled(vinted_api.has_token())
-        if vinted_api.has_token():
+        remaining = vinted_api.cooldown_remaining()
+        if remaining > 0:
+            self.vinted_connect_btn.setText("Actualiser")
+            self.vinted_status.setText("Requêtes Vinted en pause (encore "
+                                       f"{vinted_api.format_duration(remaining)}).")
+        elif vinted_api.has_token():
             self.vinted_token.setPlaceholderText("•••••••• (jeton enregistré)")
             self.vinted_connect_btn.setText("Actualiser")
             self.vinted_status.setText("Un jeton est enregistré. Clique sur « Actualiser » pour "
@@ -641,6 +648,12 @@ class SettingsDialog(QDialog):
             self.vinted_status.setText("")
 
     def vinted_connect(self):
+        remaining = vinted_api.cooldown_remaining()
+        if remaining > 0:
+            self.vinted_status.setText("Requêtes Vinted en pause (encore "
+                                       f"{vinted_api.format_duration(remaining)}). "
+                                       "Réessaie plus tard.")
+            return
         token = self.vinted_token.text().strip()
         if not token:
             if vinted_api.has_token():

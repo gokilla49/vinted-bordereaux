@@ -16,6 +16,8 @@ de passe des boîtes mail : jamais dans la base SQLite, jamais affiché.
 """
 import json
 import os
+import threading
+import time
 import urllib.error
 import urllib.request
 
@@ -29,6 +31,35 @@ API_BASE = (os.environ.get("VINTED_API_BASE") or "https://www.vinted.fr/api/v2")
 # En-têtes d'un vrai navigateur : une requête isolée et ponctuelle, jamais de rafale.
 USER_AGENT = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
               "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
+
+# ----- protections anti-blocage (le compte Vinted ne doit jamais être pris pour un robot) -----
+# Écart minimal entre deux requêtes (secondes). Surchargeable via VINTED_API_MIN_INTERVAL
+# (0 pour les tests). Plus la valeur est grande, moins on ressemble à un robot.
+DEFAULT_MIN_INTERVAL = 5.0
+# Pause appliquée après une réponse 429 (trop de requêtes) ou un blocage anti-bot (403 HTML).
+COOLDOWN_429 = 15 * 60
+COOLDOWN_BLOCK = 60 * 60
+# Une seule requête Vinted à la fois (pas de rafale si l'utilisateur clique plusieurs fois).
+_LOCK = threading.Lock()
+
+
+def _min_interval():
+    try:
+        return max(0.0, float(os.environ.get("VINTED_API_MIN_INTERVAL", DEFAULT_MIN_INTERVAL)))
+    except (TypeError, ValueError):
+        return DEFAULT_MIN_INTERVAL
+
+
+def format_duration(seconds):
+    """Durée lisible (« 3 min 20 s », « 1 h 5 min »)."""
+    seconds = int(max(0, seconds))
+    if seconds >= 3600:
+        h, m = seconds // 3600, (seconds % 3600) // 60
+        return f"{h} h {m} min" if m else f"{h} h"
+    if seconds >= 60:
+        m, s = seconds // 60, seconds % 60
+        return f"{m} min {s} s" if s else f"{m} min"
+    return f"{seconds} s"
 
 
 class VintedApiError(Exception):
@@ -76,24 +107,132 @@ def has_token():
     return bool(token_get())
 
 
-# ---------- appel API ----------
-def _http_error(exc):
-    """Traduit une HTTPError en VintedApiError lisible."""
+# ---------- état anti-blocage : dernière requête + heure de reprise ----------
+# Fichier `data/vinted_api/state.json` : uniquement des horodatages, jamais le jeton.
+def _state_file():
+    return _token_file().with_name("state.json")
+
+
+def _load_state():
+    try:
+        state = json.loads(_state_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return state if isinstance(state, dict) else {}
+
+
+def _save_state(state):
+    try:
+        _state_file().write_text(json.dumps(state), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def cooldown_remaining(now=None):
+    """Secondes restantes de pause anti-blocage (0 si la voie est libre)."""
+    try:
+        until = float(_load_state().get("blocked_until") or 0)
+    except (TypeError, ValueError):
+        until = 0.0
+    now = time.time() if now is None else now
+    return max(0.0, until - now)
+
+
+def _start_cooldown(seconds):
+    state = _load_state()
+    state["blocked_until"] = time.time() + max(0.0, float(seconds))
+    _save_state(state)
+
+
+def _mark_success(now=None):
+    """Une réussite efface une pause expirée ; la trace de la dernière requête reste."""
+    now = time.time() if now is None else now
+    state = _load_state()
+    try:
+        until = float(state.get("blocked_until") or 0)
+    except (TypeError, ValueError):
+        until = 0.0
+    if until <= now:
+        state.pop("blocked_until", None)
+    state["last_success_at"] = now
+    _save_state(state)
+
+
+def _before_request():
+    """Respecte l'écart minimal entre requêtes puis note l'heure du départ."""
+    interval = _min_interval()
+    if interval > 0:
+        try:
+            last = float(_load_state().get("last_request_at") or 0)
+        except (TypeError, ValueError):
+            last = 0.0
+        wait = interval - (time.time() - last)
+        if wait > 0:
+            time.sleep(wait)
+    state = _load_state()
+    state["last_request_at"] = time.time()
+    _save_state(state)
+
+
+def _redact(text, token):
+    """Retire le jeton d'un message d'erreur (jamais de fuite dans le journal)."""
+    text = str(text)
+    if token:
+        text = text.replace(token, "***")
+    return text
+
+
+def _retry_after(exc, default):
+    try:
+        value = exc.headers.get("Retry-After") if exc.headers else None
+    except Exception:
+        value = None
+    if value:
+        try:
+            return max(1.0, min(float(value), 7 * 86400))
+        except (TypeError, ValueError):
+            pass
+    return float(default)
+
+
+def _classify_http_error(exc):
+    """(message, kind, pause_en_secondes) pour une erreur HTTP Vinted.
+
+    Un 403 avec une page HTML ressemble à une protection anti-bot : on applique une pause.
+    Un 403/429 avec un corps JSON est une réponse d'API ordinaire (jeton refusé) : pas de pause.
+    """
     code = getattr(exc, "code", 0)
+    try:
+        raw = exc.read()
+        text = raw.decode("utf-8", "replace") if isinstance(raw, (bytes, bytearray)) else str(raw)
+    except Exception:
+        text = ""
+    ctype = ""
+    try:
+        ctype = (exc.headers.get("Content-Type") or "").lower() if exc.headers else ""
+    except Exception:
+        ctype = ""
+    lowered = text.lower()
+    looks_json = "json" in ctype or text.lstrip().startswith("{")
     if code == 429:
-        return VintedApiError("Vinted limite les requêtes : réessaie dans quelques minutes.",
-                              kind="blocked")
-    if code in (401, 403):
-        return VintedApiError("Jeton Vinted refusé (expiré, invalide ou protégé par Vinted).",
-                              kind="auth")
-    return VintedApiError(f"Vinted a répondu une erreur ({code}).", kind="unexpected")
+        return ("Vinted limite les requêtes : réessaie dans quelques minutes.",
+                "blocked", _retry_after(exc, COOLDOWN_429))
+    if code == 403:
+        if looks_json and "datadome" not in lowered and "captcha" not in lowered:
+            return ("Jeton Vinted refusé ou action non autorisée.", "auth", 0)
+        return ("Vinted a bloqué la requête (protection anti-bot) : réessaie plus tard.",
+                "blocked", _retry_after(exc, COOLDOWN_BLOCK))
+    return (f"Vinted a répondu une erreur ({code}).", "unexpected", 0)
 
 
+# ---------- appel API ----------
 def fetch_current_user(token=None, base=None, timeout=15):
     """Récupère les informations du compte connecté. Lève `VintedApiError` en cas d'échec.
 
-    Renvoie un dictionnaire normalisé (voir `normalize_user`). N'effectue qu'une seule
-    requête ; aucune recherche d'article.
+    Renvoie un dictionnaire normalisé (voir `normalize_user`). Une seule requête en temps
+    normal (deux au plus si le jeton est refusé, pour essayer l'autre mode d'authentification),
+    espacée des précédentes, et aucune pendant une pause anti-blocage. Aucune recherche
+    d'article, aucun retry automatique sur 429/403.
     """
     tok = (token if token is not None else token_get()).strip()
     if not tok:
@@ -105,26 +244,38 @@ def fetch_current_user(token=None, base=None, timeout=15):
         {"Cookie": f"access_token_web={tok}"},
         {"Authorization": f"Bearer {tok}"},
     )
-    for headers in strategies:
-        headers = dict(headers)
-        headers["User-Agent"] = USER_AGENT
-        headers["Accept"] = "application/json"
-        headers["Accept-Language"] = "fr-FR,fr;q=0.9"
-        try:
-            req = urllib.request.Request(url, headers=headers)
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-        except urllib.error.HTTPError as exc:
-            if exc.code == 401:
-                continue  # essaie l'autre méthode d'authentification
-            raise _http_error(exc)
-        except urllib.error.URLError as exc:
-            raise VintedApiError(f"Impossible de joindre Vinted ({exc.reason}).",
-                                 kind="network")
-        except Exception as exc:  # noqa: BLE001 — on traduit tout en message lisible
-            raise VintedApiError(f"Connexion à Vinted impossible : {exc}", kind="network")
-        return normalize_user(data)
-    raise VintedApiError("Jeton Vinted refusé (expiré ou invalide).", kind="auth")
+    with _LOCK:
+        remaining = cooldown_remaining()
+        if remaining > 0:
+            raise VintedApiError(
+                "Vinted a temporairement limité les requêtes : réessaie dans "
+                f"{format_duration(remaining)}.", kind="cooldown")
+        for headers in strategies:
+            headers = dict(headers)
+            headers["User-Agent"] = USER_AGENT
+            headers["Accept"] = "application/json"
+            headers["Accept-Language"] = "fr-FR,fr;q=0.9"
+            _before_request()
+            try:
+                req = urllib.request.Request(url, headers=headers)
+                with urllib.request.urlopen(req, timeout=timeout) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+            except urllib.error.HTTPError as exc:
+                if exc.code == 401:
+                    continue  # essaie l'autre méthode d'authentification
+                message, kind, cooldown = _classify_http_error(exc)
+                if cooldown > 0:
+                    _start_cooldown(cooldown)
+                raise VintedApiError(_redact(message, tok), kind=kind)
+            except urllib.error.URLError as exc:
+                raise VintedApiError(_redact(f"Impossible de joindre Vinted ({exc.reason}).", tok),
+                                     kind="network")
+            except Exception as exc:  # noqa: BLE001 — on traduit tout en message lisible
+                raise VintedApiError(_redact(f"Connexion à Vinted impossible : {exc}", tok),
+                                     kind="network")
+            _mark_success()
+            return normalize_user(data)
+        raise VintedApiError("Jeton Vinted refusé (expiré ou invalide).", kind="auth")
 
 
 # ---------- normalisation ----------

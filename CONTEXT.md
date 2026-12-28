@@ -25,7 +25,7 @@
 | Mots de passe (chiffrement) | `vinted/secrets.py` | DPAPI Windows (`CryptProtectData`), format `dpapi:<base64>`, ancien clair lisible, `VINTED_PLAIN_SECRETS=1` |
 | Synchro auto des boîtes mail | `vinted/autosync.py` | réglage `mail_sync` dans `settings.json`, état `data/auto_sync.json`, `auto_sync_due()` |
 | Mise à jour | `vinted/updates.py` | dernière release GitHub (dépôt privé → jeton `gh`/`GH_TOKEN`), `is_newer`, `check_for_update`, `latest_release` (assets), `installer_asset`, `download_update` (téléchargement en flux + vérification SHA-256/taille), `launch_installer` (`/SILENT`) |
-| API Vinted (compte) | `vinted/vinted_api.py` | lecture seule : `GET /api/v2/users/current` avec le jeton `access_token_web` (essai cookie puis Bearer), `fetch_current_user`, `normalize_user`, `account_summary`, `VintedApiError` (`missing`/`auth`/`blocked`/`network`/`unexpected`) ; jeton chiffré DPAPI dans `data/vinted_api/secret` (`token_get`/`token_set`/`has_token`) ; aucune recherche d'articles, aucune écriture |
+| API Vinted (compte) | `vinted/vinted_api.py` | lecture seule : `GET /api/v2/users/current` avec le jeton `access_token_web` (essai cookie puis Bearer), `fetch_current_user`, `normalize_user`, `account_summary`, `VintedApiError` (`missing`/`auth`/`blocked`/`cooldown`/`network`/`unexpected`) ; jeton chiffré DPAPI dans `data/vinted_api/secret` (`token_get`/`token_set`/`has_token`) ; aucune recherche d'articles, aucune écriture. **Anti-blocage** : écart minimal entre requêtes (`VINTED_API_MIN_INTERVAL`, 5 s par défaut), pause persistante dans `data/vinted_api/state.json` après 429 (15 min) ou 403 HTML anti-bot (1 h, `Retry-After` respecté), verrou une requête à la fois, jeton caviardé dans les erreurs, aucun retry sur 429/403 |
 | Ventes, statuts, catégories | `vinted/sales.py` | `LAB_*`, `STATUS_*`, `label_categories`, `sale_statuses`, `label_dt` |
 | Transporteurs, suivi de colis | `vinted/tracking.py` | `CARRIERS`, laposte/Vinted Go, `tracking_refresh` |
 | Suivi automatique en fond + réglage | `vinted/autotracking.py` | cycle horaire, `auto_tracking_config_set`, état dans `data/auto_tracking.json` |
@@ -176,10 +176,15 @@ powershell -NoProfile -File packaging\build.ps1
   articles, localisation, badges). Aucune recherche d'articles, aucune messagerie, aucune
   écriture, aucun bot. Jeton chiffré DPAPI dans `data/vinted_api/secret` (jamais affiché, jamais
   en base). Client `vinted/vinted_api.py` (cookie puis Bearer en repli, erreurs
-  `VintedApiError`), icône « user » dans `theme.py`. Tests : **66 pytest verts** (9 nouveaux
-  dans `tests/test_vinted_api.py` — stockage du jeton, normalisation du profil, appel réussi,
-  repli Bearer, erreurs 401/403/429/réseau — et 2 dans `test_ui.py` : connexion réussie +
-  échec sans enregistrement, et carte réactive large/étroit).
+  `VintedApiError`), icône « user » dans `theme.py`. **Protections anti-ban** : écart minimal
+  de 5 s entre requêtes (`VINTED_API_MIN_INTERVAL`), verrou une requête à la fois, pause
+  persistante (`data/vinted_api/state.json`) après 429 (15 min) ou 403 HTML anti-bot (1 h,
+  `Retry-After` respecté), aucune rafale ni retry sur 429/403, jeton caviardé dans les erreurs,
+  requêtes uniquement à la demande (aucun appel en arrière-plan). Tests : **70 pytest verts**
+  (13 dans `tests/test_vinted_api.py` — stockage du jeton, normalisation du profil, appel réussi,
+  repli Bearer, erreurs 401/403/429/réseau, pause persistante, temporisation, caviardage — et
+  2 dans `test_ui.py` : connexion réussie + échec sans enregistrement, et carte réactive
+  large/étroit).
 - **v3.5 : refonte UI « Vinted affirmé » terminée** (phases A à F de `PLAN_UI.md`, 27 tests) —
   palette v2 (fond teinté, aqua/ambre, tokens), QSS v2 (cartes radius 14, boutons dégradés),
   icônes dessinées (`theme.icon`), ombres, anneau « Éditorial G1 » ; barre latérale gauche teal
