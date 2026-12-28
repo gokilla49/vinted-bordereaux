@@ -18,19 +18,21 @@ import json
 import os
 import threading
 import time
-import urllib.error
-import urllib.request
 
 from vinted import secrets
 from vinted.storage import data_dir
 
+# Empreinte TLS + en-têtes d'un vrai navigateur Chrome. Sans elle, Cloudflare (devant Vinted)
+# répond une page de challenge 403 « Enable JavaScript and cookies » : un client Python nu
+# n'atteint jamais l'API. curl_cffi reproduit la poignée de main du navigateur.
+try:
+    from curl_cffi import requests as curl_requests
+except Exception:  # noqa: BLE001 — dépendance absente : message clair au moment de l'appel
+    curl_requests = None
+
 # Domaine Vinted par défaut (France) ; surchargeable via VINTED_API_BASE pour les tests ou
 # un autre pays (ex. https://www.vinted.de/api/v2).
 API_BASE = (os.environ.get("VINTED_API_BASE") or "https://www.vinted.fr/api/v2").rstrip("/")
-
-# En-têtes d'un vrai navigateur : une requête isolée et ponctuelle, jamais de rafale.
-USER_AGENT = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-              "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
 
 # ----- protections anti-blocage (le compte Vinted ne doit jamais être pris pour un robot) -----
 # Écart minimal entre deux requêtes (secondes). Surchargeable via VINTED_API_MIN_INTERVAL
@@ -182,9 +184,9 @@ def _redact(text, token):
     return text
 
 
-def _retry_after(exc, default):
+def _retry_after(headers, default):
     try:
-        value = exc.headers.get("Retry-After") if exc.headers else None
+        value = headers.get("Retry-After") if headers else None
     except Exception:
         value = None
     if value:
@@ -195,87 +197,89 @@ def _retry_after(exc, default):
     return float(default)
 
 
-def _classify_http_error(exc):
-    """(message, kind, pause_en_secondes) pour une erreur HTTP Vinted.
+def _classify_http_error(code, headers, text):
+    """(message, kind, pause_en_secondes) pour une réponse HTTP Vinted non 200.
 
     Un 403 avec une page HTML ressemble à une protection anti-bot : on applique une pause.
-    Un 403/429 avec un corps JSON est une réponse d'API ordinaire (jeton refusé) : pas de pause.
+    Un 403 avec un corps JSON est une réponse d'API ordinaire (jeton refusé) : pas de pause.
     """
-    code = getattr(exc, "code", 0)
-    try:
-        raw = exc.read()
-        text = raw.decode("utf-8", "replace") if isinstance(raw, (bytes, bytearray)) else str(raw)
-    except Exception:
-        text = ""
+    code = int(code or 0)
+    text = text or ""
     ctype = ""
     try:
-        ctype = (exc.headers.get("Content-Type") or "").lower() if exc.headers else ""
+        ctype = (headers.get("Content-Type") or headers.get("content-type") or "").lower()
     except Exception:
         ctype = ""
     lowered = text.lower()
     looks_json = "json" in ctype or text.lstrip().startswith("{")
     if code == 429:
         return ("Vinted limite les requêtes : réessaie dans quelques minutes.",
-                "blocked", _retry_after(exc, COOLDOWN_429))
+                "blocked", _retry_after(headers, COOLDOWN_429))
     if code == 403:
         if looks_json and "datadome" not in lowered and "captcha" not in lowered:
             return ("Jeton Vinted refusé ou action non autorisée.", "auth", 0)
         return ("Vinted a bloqué la requête (protection anti-bot) : réessaie plus tard.",
-                "blocked", _retry_after(exc, COOLDOWN_BLOCK))
+                "blocked", _retry_after(headers, COOLDOWN_BLOCK))
+    if code == 401:
+        return ("Jeton Vinted refusé (expiré ou invalide).", "auth", 0)
     return (f"Vinted a répondu une erreur ({code}).", "unexpected", 0)
 
 
 # ---------- appel API ----------
+def _http_get(url, headers, timeout):
+    """GET avec une empreinte Chrome (TLS + en-têtes) via curl_cffi.
+
+    C'est elle qui franchit le challenge Cloudflare de Vinted ; un urllib nu reçoit une page
+    HTML 403. Lève `VintedApiError` si la dépendance manque.
+    """
+    if curl_requests is None:
+        raise VintedApiError("Le module curl_cffi est absent : réinstalle l'application.",
+                             kind="network")
+    return curl_requests.get(url, impersonate="chrome", timeout=timeout, headers=headers)
+
+
 def fetch_current_user(token=None, base=None, timeout=15):
     """Récupère les informations du compte connecté. Lève `VintedApiError` en cas d'échec.
 
-    Renvoie un dictionnaire normalisé (voir `normalize_user`). Une seule requête en temps
-    normal (deux au plus si le jeton est refusé, pour essayer l'autre mode d'authentification),
-    espacée des précédentes, et aucune pendant une pause anti-blocage. Aucune recherche
-    d'article, aucun retry automatique sur 429/403.
+    Renvoie un dictionnaire normalisé (voir `normalize_user`). Une seule requête, munie du
+    jeton en en-tête `Authorization: Bearer` (le cookie `access_token_web`, lui, déclenche le
+    challenge Cloudflare), espacée des précédentes et bloquée pendant une pause anti-blocage.
+    Aucune recherche d'article, aucun retry automatique sur 429/403.
     """
     tok = (token if token is not None else token_get()).strip()
     if not tok:
         raise VintedApiError("Aucun jeton Vinted enregistré.", kind="missing")
     url = (base or API_BASE).rstrip("/") + "/users/current"
-    # Deux façons de s'authentifier ; on essaie d'abord le cookie du navigateur, puis
-    # l'en-tête Bearer (jeton de l'application mobile). La première qui passe gagne.
-    strategies = (
-        {"Cookie": f"access_token_web={tok}"},
-        {"Authorization": f"Bearer {tok}"},
-    )
+    headers = {"Accept": "application/json", "Accept-Language": "fr-FR,fr;q=0.9",
+               "Authorization": f"Bearer {tok}"}
     with _LOCK:
         remaining = cooldown_remaining()
         if remaining > 0:
             raise VintedApiError(
                 "Vinted a temporairement limité les requêtes : réessaie dans "
                 f"{format_duration(remaining)}.", kind="cooldown")
-        for headers in strategies:
-            headers = dict(headers)
-            headers["User-Agent"] = USER_AGENT
-            headers["Accept"] = "application/json"
-            headers["Accept-Language"] = "fr-FR,fr;q=0.9"
-            _before_request()
+        _before_request()
+        try:
+            resp = _http_get(url, headers, timeout)
+        except VintedApiError:
+            raise
+        except Exception as exc:  # noqa: BLE001 — on traduit tout en message lisible
+            raise VintedApiError(_redact(f"Impossible de joindre Vinted ({exc}).", tok),
+                                 kind="network")
+        code = int(getattr(resp, "status_code", 0) or 0)
+        resp_headers = getattr(resp, "headers", None) or {}
+        text = getattr(resp, "text", "") or ""
+        if code == 200:
             try:
-                req = urllib.request.Request(url, headers=headers)
-                with urllib.request.urlopen(req, timeout=timeout) as resp:
-                    data = json.loads(resp.read().decode("utf-8"))
-            except urllib.error.HTTPError as exc:
-                if exc.code == 401:
-                    continue  # essaie l'autre méthode d'authentification
-                message, kind, cooldown = _classify_http_error(exc)
-                if cooldown > 0:
-                    _start_cooldown(cooldown)
-                raise VintedApiError(_redact(message, tok), kind=kind)
-            except urllib.error.URLError as exc:
-                raise VintedApiError(_redact(f"Impossible de joindre Vinted ({exc.reason}).", tok),
-                                     kind="network")
-            except Exception as exc:  # noqa: BLE001 — on traduit tout en message lisible
-                raise VintedApiError(_redact(f"Connexion à Vinted impossible : {exc}", tok),
-                                     kind="network")
+                data = json.loads(text)
+            except ValueError:
+                raise VintedApiError("Réponse Vinted illisible.", kind="unexpected")
             _mark_success()
             return normalize_user(data)
-        raise VintedApiError("Jeton Vinted refusé (expiré ou invalide).", kind="auth")
+        message, kind, cooldown = _classify_http_error(code, resp_headers, text)
+        if cooldown > 0:
+            _start_cooldown(cooldown)
+        raise VintedApiError(_redact(message, tok), kind=kind)
 
 
 # ---------- normalisation ----------

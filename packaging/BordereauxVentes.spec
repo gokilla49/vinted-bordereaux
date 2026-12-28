@@ -34,7 +34,7 @@ hiddenimports = [
     "pypdfium2",
 ]
 
-for package in ("PySide6",):
+for package in ("PySide6", "curl_cffi"):
     try:
         pkg_datas, pkg_binaries, pkg_hidden = collect_all(package)
     except Exception:
