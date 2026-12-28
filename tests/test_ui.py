@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QDialog, QFormLa
                                QSpinBox)
 
 from tests.helpers import add_account, make_completed, make_label, make_sale
-from vinted import APP_VERSION, accounts, autosync, services, storage, updates
+from vinted import APP_VERSION, accounts, autosync, services, storage, updates, vinted_api
 from vinted.ui import theme
 
 
@@ -486,7 +486,9 @@ def test_settings_dialog_responsive_cards(ui_app):
         for widget in (dlg.test_btn, dlg.delete_btn, dlg.save_btn, dlg.form_title, dlg.label,
                        dlg.host, dlg.user, dlg.password, dlg.folder, dlg.port, dlg.days,
                        dlg.track_auto, dlg.track_interval, dlg.sync_auto, dlg.sync_interval,
-                       dlg.printer_box, dlg.watermark_check, dlg.active):
+                       dlg.printer_box, dlg.watermark_check, dlg.active,
+                       dlg.vinted_token, dlg.vinted_connect_btn, dlg.vinted_forget_btn,
+                       dlg.vinted_status):
             if widget.isHidden():
                 continue
             right = widget.mapTo(vp, QPoint(widget.width(), 0)).x()
@@ -944,4 +946,55 @@ def test_settings_dialog_printing_card_persists(ui_app):
 
     dlg.printer_box.setCurrentIndex(dlg.printer_box.findData(""))
     assert settings.value("printing/printer") == ""
+    dlg.close()
+
+
+def test_settings_dialog_vinted_account_connect(ui_app):
+    import vinted.ui.settings_dialog as sd
+
+    dlg = sd.SettingsDialog()
+    assert dlg.vinted_connect_btn.text() == "Connecter"
+    assert not dlg.vinted_forget_btn.isEnabled()
+
+    # sans jeton ni saisie : message d'aide, aucun appel réseau
+    dlg.vinted_connect()
+    assert "Colle ton jeton" in dlg.vinted_status.text()
+    assert not vinted_api.has_token()
+
+    # connexion réussie : le jeton est enregistré et le profil affiché
+    dlg.vinted_token.setText("jeton-ok")
+    user = {"id": 7, "login": "alice", "name": "Alice B", "rating": 4.5,
+            "feedback_count": 12, "followers": 34, "items": 5,
+            "city": "Lyon", "country": "France", "verified": True}
+    with mock.patch.object(vinted_api, "fetch_current_user", return_value=user) as fetch:
+        dlg.vinted_connect()
+        assert wait_until(ui_app, lambda: "Connecté" in dlg.vinted_status.text())
+        ui_app.processEvents()
+    assert fetch.called
+    assert "Alice B" in dlg.vinted_status.text()
+    assert "note 4,5/5" in dlg.vinted_status.text()
+    assert vinted_api.has_token() and vinted_api.token_get() == "jeton-ok"
+    assert dlg.vinted_forget_btn.isEnabled()
+
+    # oublier le jeton
+    dlg.vinted_forget()
+    assert not vinted_api.has_token()
+    assert not dlg.vinted_forget_btn.isEnabled()
+    assert dlg.vinted_connect_btn.text() == "Connecter"
+    dlg.close()
+
+
+def test_settings_dialog_vinted_account_failure_keeps_state(ui_app):
+    import vinted.ui.settings_dialog as sd
+
+    dlg = sd.SettingsDialog()
+    dlg.vinted_token.setText("jeton-refuse")
+    with mock.patch.object(vinted_api, "fetch_current_user",
+                           side_effect=vinted_api.VintedApiError("Jeton Vinted refusé (expiré ou invalide).",
+                                                                  kind="auth")):
+        dlg.vinted_connect()
+        assert wait_until(ui_app, lambda: "refusé" in dlg.vinted_status.text())
+        ui_app.processEvents()
+    assert not vinted_api.has_token(), "un jeton refusé ne doit pas être enregistré"
+    assert dlg.vinted_connect_btn.isEnabled()
     dlg.close()

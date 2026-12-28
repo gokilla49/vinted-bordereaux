@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (QApplication, QBoxLayout, QCheckBox, QComboBox, Q
                                QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSpinBox,
                                QVBoxLayout, QWidget)
 
-from vinted import accounts, autosync, autotracking, printing
+from vinted import accounts, autosync, autotracking, printing, vinted_api
 from vinted.mailbox import imap_connect, imap_folders, imap_hint
 from vinted.storage import DATA, db_load, db_save
 from vinted.ui import theme
@@ -66,6 +66,24 @@ class _TestWorker(QThread):
             self.done.emit(False, imap_hint(e), [])
 
 
+class _VintedWorker(QThread):
+    done = Signal(bool, str, dict)
+
+    def __init__(self, token):
+        super().__init__()
+        self.token = token
+
+    def run(self):
+        try:
+            user = vinted_api.fetch_current_user(token=self.token)
+        except vinted_api.VintedApiError as e:
+            self.done.emit(False, str(e), {})
+        except Exception as e:  # noqa: BLE001 — jamais de plantage silencieux du thread
+            self.done.emit(False, f"Connexion à Vinted impossible : {e}", {})
+        else:
+            self.done.emit(True, "", user)
+
+
 class SettingsDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -80,6 +98,7 @@ class SettingsDialog(QDialog):
         self._worker = None
         self._loading_track = True
         self._loading_print = True
+        self._vinted_worker = None
         self._narrow = None
 
         self.root = QBoxLayout(QBoxLayout.Direction.LeftToRight, self)
@@ -291,7 +310,59 @@ class SettingsDialog(QDialog):
         cl.addWidget(print_hint)
         form_lay.addWidget(card)
 
-        # --- carte 5 : maintenance ---
+        # --- carte 5 : compte Vinted (lecture seule des informations du compte) ---
+        card, cl = self._card()
+        cl.addWidget(self._section_title("Compte Vinted", "user", 14))
+        vinted_intro = QLabel("Connecte l'application à ton compte Vinted pour afficher ton profil "
+                              "(pseudo, note, avis, abonnés, articles…). Lecture seule : aucune "
+                              "recherche d'articles, aucun bot, aucune action automatique.")
+        vinted_intro.setObjectName("muted")
+        vinted_intro.setWordWrap(True)
+        vinted_intro.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        cl.addWidget(vinted_intro)
+        vinted_form = QFormLayout()
+        vinted_form.setSpacing(9)
+        vinted_form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        vinted_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        vinted_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+        self.vinted_token = QLineEdit()
+        self.vinted_token.setEchoMode(QLineEdit.EchoMode.Password)
+        self.vinted_token.setPlaceholderText("Colle ton jeton Vinted ici")
+        vinted_form.addRow("Jeton Vinted", self.vinted_token)
+        cl.addLayout(vinted_form)
+        vinted_help = QLabel(
+            "<b>Où trouver mon jeton ?</b><br>"
+            "Ouvre vinted.fr dans ton navigateur, connecte-toi, puis (Chrome) F12 → Application → "
+            "Cookies → vinted.fr → copie la valeur de <b>access_token_web</b>. Le jeton est "
+            "conservé chiffré sur cet ordinateur, jamais affiché ni envoyé ailleurs qu'à Vinted.")
+        vinted_help.setObjectName("muted")
+        vinted_help.setWordWrap(True)
+        vinted_help.setTextFormat(Qt.TextFormat.RichText)
+        vinted_help.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        cl.addWidget(vinted_help)
+        vinted_btns_host = QWidget()
+        vinted_btns_host.setObjectName("formRow")
+        vinted_btns_host.setStyleSheet("QWidget#formRow { background: transparent; }")
+        vinted_btns = FlowLayout(vinted_btns_host, margin=0, h_spacing=8, v_spacing=8)
+        self.vinted_connect_btn = QPushButton("Connecter")
+        self.vinted_connect_btn.setIcon(theme.icon("user", c["text"], 15))
+        self.vinted_connect_btn.setObjectName("primary")
+        self.vinted_connect_btn.clicked.connect(self.vinted_connect)
+        self.vinted_forget_btn = QPushButton("Oublier le jeton")
+        self.vinted_forget_btn.setIcon(theme.icon("trash", c["text"], 15))
+        self.vinted_forget_btn.clicked.connect(self.vinted_forget)
+        vinted_btns.addWidget(self.vinted_connect_btn)
+        vinted_btns.addWidget(self.vinted_forget_btn)
+        cl.addWidget(vinted_btns_host)
+        self.vinted_status = QLabel("")
+        self.vinted_status.setObjectName("muted")
+        self.vinted_status.setWordWrap(True)
+        self.vinted_status.setTextFormat(Qt.TextFormat.RichText)
+        self.vinted_status.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        cl.addWidget(self.vinted_status)
+        form_lay.addWidget(card)
+
+        # --- carte 6 : maintenance ---
         card, cl = self._card()
         cl.addWidget(self._section_title("Maintenance", "settings", 14))
         maint_host = QWidget()
@@ -324,6 +395,7 @@ class SettingsDialog(QDialog):
         self.reload()
         self._load_tracking()
         self._load_printing()
+        self._load_vinted()
         self.track_auto.toggled.connect(self._on_track_changed)
         self.track_interval.valueChanged.connect(self._on_track_changed)
         self.sync_auto.toggled.connect(self._on_sync_changed)
@@ -553,6 +625,66 @@ class SettingsDialog(QDialog):
         s.setValue("printing/printer", self.printer_box.currentData() or "")
         s.setValue("printing/watermark", self.watermark_check.isChecked())
         s.sync()
+
+    # ---------- compte Vinted ----------
+    def _load_vinted(self):
+        self.vinted_token.clear()
+        self.vinted_forget_btn.setEnabled(vinted_api.has_token())
+        if vinted_api.has_token():
+            self.vinted_token.setPlaceholderText("•••••••• (jeton enregistré)")
+            self.vinted_connect_btn.setText("Actualiser")
+            self.vinted_status.setText("Un jeton est enregistré. Clique sur « Actualiser » pour "
+                                       "afficher les informations de ton compte.")
+        else:
+            self.vinted_token.setPlaceholderText("Colle ton jeton Vinted ici")
+            self.vinted_connect_btn.setText("Connecter")
+            self.vinted_status.setText("")
+
+    def vinted_connect(self):
+        token = self.vinted_token.text().strip()
+        if not token:
+            if vinted_api.has_token():
+                token = vinted_api.token_get()
+            else:
+                self.vinted_status.setText("Colle ton jeton Vinted puis clique sur « Connecter ».")
+                return
+        self.vinted_connect_btn.setEnabled(False)
+        self.vinted_connect_btn.setText("Connexion…")
+        self.vinted_status.setText("Connexion à Vinted…")
+        self._vinted_worker = _VintedWorker(token)
+        self._vinted_worker.done.connect(self._on_vinted)
+        self._vinted_worker.start()
+
+    def _on_vinted(self, ok, message, user):
+        self.vinted_connect_btn.setEnabled(True)
+        self.vinted_connect_btn.setText("Actualiser" if vinted_api.has_token() else "Connecter")
+        if not ok:
+            self.vinted_status.setText(message or "Connexion impossible.")
+            return
+        vinted_api.token_set(self.vinted_token.text().strip() or vinted_api.token_get())
+        self.vinted_forget_btn.setEnabled(True)
+        self.vinted_token.clear()
+        self.vinted_token.setPlaceholderText("•••••••• (jeton enregistré)")
+        summary = vinted_api.account_summary(user)
+        if not summary:
+            self.vinted_status.setText("Connecté, mais Vinted n'a pas renvoyé de profil lisible.")
+            return
+        lines = [f"<b>Connecté : {summary['title']}</b>"]
+        if summary["details"]:
+            lines.append(summary["details"])
+        if summary["location"]:
+            lines.append(summary["location"])
+        if summary["badges"]:
+            lines.append(summary["badges"])
+        self.vinted_status.setText("<br>".join(lines))
+
+    def vinted_forget(self):
+        vinted_api.token_set("")
+        self.vinted_token.clear()
+        self.vinted_token.setPlaceholderText("Colle ton jeton Vinted ici")
+        self.vinted_connect_btn.setText("Connecter")
+        self.vinted_forget_btn.setEnabled(False)
+        self.vinted_status.setText("Jeton Vinted supprimé.")
 
     # ---------- valeurs ----------
     def _values(self):

@@ -279,6 +279,9 @@ def _draw_icon(painter, name, size, color):
         poly([(0.15, 0.58), (0.15, 0.83), (0.85, 0.83), (0.85, 0.58)])
         poly([(0.15, 0.58), (0.32, 0.28), (0.68, 0.28), (0.85, 0.58)])
         line(0.36, 0.6, 0.64, 0.6)
+    elif name == "user":
+        circle(0.5, 0.32, 0.15)
+        arc(0.5, 0.62, 0.28, 180, 360)
     elif name == "more":
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(color)
