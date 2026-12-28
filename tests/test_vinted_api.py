@@ -166,9 +166,9 @@ def test_min_interval_paces_requests(monkeypatch):
     monkeypatch.setenv("VINTED_API_MIN_INTERVAL", "0.4")
     monkeypatch.setattr(vinted_api.curl_requests, "get",
                         _ok({"user": {"id": 3, "login": "carole"}}))
-    vinted_api.fetch_current_user(token="jeton")
+    vinted_api.fetch_current_user(token="jeton", use_cache=False)
     start = time.time()
-    vinted_api.fetch_current_user(token="jeton")
+    vinted_api.fetch_current_user(token="jeton", force=True)
     assert time.time() - start >= 0.3, "la deuxième requête doit être temporisée"
 
 
@@ -193,3 +193,40 @@ def test_fetch_current_user_unreadable_payload(monkeypatch):
     with pytest.raises(vinted_api.VintedApiError) as exc:
         vinted_api.fetch_current_user(token="jeton")
     assert exc.value.kind == "unexpected"
+
+
+# ---------- cache local du profil ----------
+def test_cache_reused_without_network(monkeypatch):
+    get = _ok({"user": {"id": 7, "login": "alice"}})
+    monkeypatch.setattr(vinted_api.curl_requests, "get", get)
+    first = vinted_api.fetch_current_user(token="jeton-cache")
+    second = vinted_api.fetch_current_user(token="jeton-cache")
+    assert first == second and second["login"] == "alice"
+    assert get.call_count == 1, "le second appel doit venir du cache, sans réseau"
+    cache = json.loads((storage.DATA / "vinted_api" / "cache.json").read_text(encoding="utf-8"))
+    assert cache["user"]["login"] == "alice"
+    assert "jeton-cache" not in json.dumps(cache), "le jeton ne doit jamais être dans le cache"
+    assert vinted_api.cache_get("jeton-cache")["login"] == "alice"
+    assert vinted_api.cache_get("autre-jeton") is None
+
+
+def test_cache_expires_and_can_be_forced(monkeypatch):
+    get = _ok({"user": {"id": 1, "login": "bob"}})
+    monkeypatch.setattr(vinted_api.curl_requests, "get", get)
+    vinted_api.fetch_current_user(token="t")
+    assert get.call_count == 1
+    vinted_api.fetch_current_user(token="t", force=True)
+    assert get.call_count == 2
+    monkeypatch.setenv("VINTED_API_CACHE_TTL", "0")
+    time.sleep(0.01)
+    vinted_api.fetch_current_user(token="t")
+    assert get.call_count == 3
+
+
+def test_forgetting_token_clears_cache():
+    vinted_api.token_set("un-jeton")
+    vinted_api.cache_save({"login": "alice"}, "un-jeton")
+    assert vinted_api.cache_get("un-jeton") is not None
+    vinted_api.token_set("")
+    assert vinted_api.cache_get("un-jeton") is None
+    assert not (storage.DATA / "vinted_api" / "cache.json").exists()

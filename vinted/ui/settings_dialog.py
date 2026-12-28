@@ -629,6 +629,25 @@ class SettingsDialog(QDialog):
         s.sync()
 
     # ---------- compte Vinted ----------
+    def _show_vinted_profile(self, user, cached=False):
+        summary = vinted_api.account_summary(user)
+        if not summary:
+            self.vinted_status.setText("Connecté, mais Vinted n'a pas renvoyé de profil lisible.")
+            return
+        lines = [f"<b>Connecté : {summary['title']}</b>"]
+        if summary["details"]:
+            lines.append(summary["details"])
+        if summary["location"]:
+            lines.append(summary["location"])
+        if summary["badges"]:
+            lines.append(summary["badges"])
+        if cached:
+            age = vinted_api.cache_age()
+            if age is not None:
+                lines.append(f"<i>Profil en cache (mis à jour il y a "
+                             f"{vinted_api.format_duration(age)}) — aucune requête envoyée.</i>")
+        self.vinted_status.setText("<br>".join(lines))
+
     def _load_vinted(self):
         self.vinted_token.clear()
         self.vinted_forget_btn.setEnabled(vinted_api.has_token())
@@ -640,8 +659,12 @@ class SettingsDialog(QDialog):
         elif vinted_api.has_token():
             self.vinted_token.setPlaceholderText("•••••••• (jeton enregistré)")
             self.vinted_connect_btn.setText("Actualiser")
-            self.vinted_status.setText("Un jeton est enregistré. Clique sur « Actualiser » pour "
-                                       "afficher les informations de ton compte.")
+            cached = vinted_api.cache_get()
+            if cached is not None:
+                self._show_vinted_profile(cached, cached=True)
+            else:
+                self.vinted_status.setText("Un jeton est enregistré. Clique sur « Actualiser » pour "
+                                           "afficher les informations de ton compte.")
         else:
             self.vinted_token.setPlaceholderText("Colle ton jeton Vinted ici")
             self.vinted_connect_btn.setText("Connecter")
@@ -661,6 +684,10 @@ class SettingsDialog(QDialog):
             else:
                 self.vinted_status.setText("Colle ton jeton Vinted puis clique sur « Connecter ».")
                 return
+        cached = vinted_api.cache_get(token)
+        if cached is not None:
+            self._show_vinted_profile(cached, cached=True)
+            return
         self.vinted_connect_btn.setEnabled(False)
         self.vinted_connect_btn.setText("Connexion…")
         self.vinted_status.setText("Connexion à Vinted…")
@@ -678,18 +705,7 @@ class SettingsDialog(QDialog):
         self.vinted_forget_btn.setEnabled(True)
         self.vinted_token.clear()
         self.vinted_token.setPlaceholderText("•••••••• (jeton enregistré)")
-        summary = vinted_api.account_summary(user)
-        if not summary:
-            self.vinted_status.setText("Connecté, mais Vinted n'a pas renvoyé de profil lisible.")
-            return
-        lines = [f"<b>Connecté : {summary['title']}</b>"]
-        if summary["details"]:
-            lines.append(summary["details"])
-        if summary["location"]:
-            lines.append(summary["location"])
-        if summary["badges"]:
-            lines.append(summary["badges"])
-        self.vinted_status.setText("<br>".join(lines))
+        self._show_vinted_profile(user, cached=False)
 
     def vinted_forget(self):
         vinted_api.token_set("")

@@ -998,3 +998,23 @@ def test_settings_dialog_vinted_account_failure_keeps_state(ui_app):
     assert not vinted_api.has_token(), "un jeton refusé ne doit pas être enregistré"
     assert dlg.vinted_connect_btn.isEnabled()
     dlg.close()
+
+
+def test_settings_dialog_vinted_account_uses_cache(ui_app):
+    import vinted.ui.settings_dialog as sd
+
+    vinted_api.token_set("jeton-cache")
+    vinted_api.cache_save({"id": 7, "login": "alice", "name": "Alice B", "rating": 4.5,
+                           "feedback_count": 12, "followers": 34, "items": 5,
+                           "city": "Lyon", "country": "France", "verified": True},
+                          "jeton-cache")
+    with mock.patch.object(vinted_api, "fetch_current_user") as fetch:
+        dlg = sd.SettingsDialog()
+        assert "Alice B" in dlg.vinted_status.text()
+        assert "cache" in dlg.vinted_status.text().lower()
+        dlg.vinted_token.setText("jeton-cache")
+        dlg.vinted_connect()
+        ui_app.processEvents()
+    assert not fetch.called, "un profil en cache ne doit déclencher aucune requête"
+    assert "Alice B" in dlg.vinted_status.text()
+    dlg.close()

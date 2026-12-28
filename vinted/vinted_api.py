@@ -14,6 +14,7 @@ le navigateur (outils de développement → Application → Cookies).
 Le jeton est conservé chiffré (DPAPI Windows) dans `data/vinted_api/secret`, comme les mots
 de passe des boîtes mail : jamais dans la base SQLite, jamais affiché.
 """
+import hashlib
 import json
 import os
 import threading
@@ -41,6 +42,9 @@ DEFAULT_MIN_INTERVAL = 5.0
 # Pause appliquée après une réponse 429 (trop de requêtes) ou un blocage anti-bot (403 HTML).
 COOLDOWN_429 = 15 * 60
 COOLDOWN_BLOCK = 60 * 60
+# Durée de validité du cache local du profil (secondes). Surchargeable via
+# VINTED_API_CACHE_TTL. Tant qu'il est valide, aucune requête n'est envoyée à Vinted.
+DEFAULT_CACHE_TTL = 24 * 3600
 # Une seule requête Vinted à la fois (pas de rafale si l'utilisateur clique plusieurs fois).
 _LOCK = threading.Lock()
 
@@ -101,12 +105,87 @@ def token_set(token):
             path.unlink()
         except OSError:
             pass
+        cache_clear()
         return
     path.write_text(secrets.protect(token), encoding="utf-8")
 
 
 def has_token():
     return bool(token_get())
+
+
+# ---------- cache local du profil (data/vinted_api/cache.json) ----------
+# Le profil n'est récupéré à nouveau que s'il n'est pas déjà en cache (ou trop ancien).
+# Le fichier ne contient que le profil normalisé et l'empreinte SHA-256 du jeton (jamais le
+# jeton lui-même). Il vit dans `data/`, donc conservé aux mises à jour et réinstallations.
+def _cache_file():
+    return _token_file().with_name("cache.json")
+
+
+def _cache_ttl():
+    try:
+        return max(0.0, float(os.environ.get("VINTED_API_CACHE_TTL", DEFAULT_CACHE_TTL)))
+    except (TypeError, ValueError):
+        return float(DEFAULT_CACHE_TTL)
+
+
+def _token_fingerprint(token):
+    return hashlib.sha256(str(token).encode("utf-8")).hexdigest()
+
+
+def _read_cache():
+    try:
+        data = json.loads(_cache_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def cache_age():
+    """Âge du profil en cache (secondes), ou None s'il n'y en a pas."""
+    try:
+        saved = float(_read_cache().get("saved_at") or 0)
+    except (TypeError, ValueError):
+        saved = 0.0
+    return max(0.0, time.time() - saved) if saved else None
+
+
+def cache_get(token=None):
+    """Profil en cache s'il correspond au jeton et respecte le TTL, sinon None."""
+    tok = (token if token is not None else token_get()).strip()
+    if not tok:
+        return None
+    cache = _read_cache()
+    if cache.get("fingerprint") != _token_fingerprint(tok):
+        return None
+    try:
+        saved = float(cache.get("saved_at") or 0)
+    except (TypeError, ValueError):
+        return None
+    if saved <= 0 or (time.time() - saved) > _cache_ttl():
+        return None
+    user = cache.get("user")
+    return user if isinstance(user, dict) else None
+
+
+def cache_save(user, token=None):
+    """Enregistre le profil (jamais le jeton : seulement son empreinte SHA-256)."""
+    tok = (token if token is not None else token_get()).strip()
+    if not tok or not isinstance(user, dict):
+        return
+    try:
+        _cache_file().write_text(json.dumps(
+            {"fingerprint": _token_fingerprint(tok), "saved_at": time.time(), "user": user},
+            ensure_ascii=False), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def cache_clear():
+    try:
+        _cache_file().unlink()
+    except OSError:
+        pass
 
 
 # ---------- état anti-blocage : dernière requête + heure de reprise ----------
@@ -238,17 +317,23 @@ def _http_get(url, headers, timeout):
     return curl_requests.get(url, impersonate="chrome", timeout=timeout, headers=headers)
 
 
-def fetch_current_user(token=None, base=None, timeout=15):
+def fetch_current_user(token=None, base=None, timeout=15, force=False, use_cache=True):
     """Récupère les informations du compte connecté. Lève `VintedApiError` en cas d'échec.
 
-    Renvoie un dictionnaire normalisé (voir `normalize_user`). Une seule requête, munie du
-    jeton en en-tête `Authorization: Bearer` (le cookie `access_token_web`, lui, déclenche le
-    challenge Cloudflare), espacée des précédentes et bloquée pendant une pause anti-blocage.
+    Renvoie d'abord le profil en cache s'il existe pour ce jeton et n'a pas dépassé le TTL
+    (aucune requête dans ce cas). Sinon une seule requête, munie du jeton en en-tête
+    `Authorization: Bearer` (le cookie `access_token_web`, lui, déclenche le challenge
+    Cloudflare), espacée des précédentes et bloquée pendant une pause anti-blocage.
+    `force=True` ignore le cache ; `use_cache=False` le désactive pour cet appel.
     Aucune recherche d'article, aucun retry automatique sur 429/403.
     """
     tok = (token if token is not None else token_get()).strip()
     if not tok:
         raise VintedApiError("Aucun jeton Vinted enregistré.", kind="missing")
+    if use_cache and not force:
+        cached = cache_get(tok)
+        if cached is not None:
+            return cached
     url = (base or API_BASE).rstrip("/") + "/users/current"
     headers = {"Accept": "application/json", "Accept-Language": "fr-FR,fr;q=0.9",
                "Authorization": f"Bearer {tok}"}
@@ -274,8 +359,10 @@ def fetch_current_user(token=None, base=None, timeout=15):
                 data = json.loads(text)
             except ValueError:
                 raise VintedApiError("Réponse Vinted illisible.", kind="unexpected")
+            user = normalize_user(data)
+            cache_save(user, tok)
             _mark_success()
-            return normalize_user(data)
+            return user
         message, kind, cooldown = _classify_http_error(code, resp_headers, text)
         if cooldown > 0:
             _start_cooldown(cooldown)
