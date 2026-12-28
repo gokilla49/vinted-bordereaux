@@ -234,8 +234,8 @@ powershell -NoProfile -File packaging\build.ps1
   imprimante « Normal » après 3 s ; la seconde (page A4 type Colissimo avec notice noire à
   droite, exclue par la détection de cadre) a été acceptée dans la file (1 page) puis
   l'imprimante est passée hors ligne (`WorkOffline = True`) avant l'impression : le travail
-  de test a été annulé pour ne pas s'imprimer plus tard. Exécutable, installeur et release
-  v3.8 **non construits** (à faire uniquement sur demande explicite).
+  de test a été annulé pour ne pas s'imprimer plus tard. La release v3.8 a ensuite été
+  construite et publiée (détails ci-dessous).
 - **v3.7 (27/12/2026)** : **mise à jour en un clic** — bouton « Mettre à jour maintenant » dans la
   bannière → télécharge l'installeur de la dernière release GitHub (asset, progression, taille et
   SHA-256 vérifiés), le lance en mode silencieux puis l'application se ferme ; l'installeur
@@ -271,6 +271,24 @@ powershell -NoProfile -File packaging\build.ps1
 - Corrections notables : imports manquants réparés dans `autotracking.py` (`db_load`/`db_save`)
   et `sales.py` (`parsedate_to_datetime`), preset iCloud, coûts nullables, résumé de synchro
   qui n'est plus écrasé par la barre d'état.
+- **Release GitHub v3.8 publiée** (28/12/2026, « Latest ») :
+  https://github.com/gokilla49/vinted-bordereaux/releases/tag/v3.8 — asset
+  `BordereauxVentes-Setup-3.8.exe` (64 353 765 octets, SHA-256
+  `70170CFC391A6CD421D75A529D13DBBDB1698E1535AFD2EEFEFEA3E89FF50F7D`), tag `v3.8` sur le commit
+  `7f9e31d` (« Version 3.8 : impression etiquettes 10x15, apercu avant impression, filigrane
+  intelligent et qualite 600 dpi »). Contenu : impression des bordereaux en 10 × 15 cm sur
+  imprimante d'étiquettes (file « Y41BT Label »), détection automatique du cadre utile du
+  bordereau (Mondial Relay/InPost, Vinted Go, Colissimo, Chrono Relais/Chronopost), aperçu avant
+  impression avec confirmation, filigrane du nom d'article placé dans un espace vide (jamais sur
+  l'encre, omis sans place), rendu 600 dpi pour l'impression et 300 dpi pour l'aperçu, vignettes
+  en double résolution, dialogue d'impression responsive (repli sous 720 px), règle de
+  responsivité ajoutée dans `AGENTS.md` et `CONTEXT.md`. 55 tests pytest verts, CI verte (run
+  `52283726265`), build PyInstaller + Inno Setup 7 OK (`pypdfium2_raw\pdfium.dll`,
+  `PySide6\Qt6PrintSupport.dll` et plugin d'impression présents dans `_internal`), absence de
+  `data/` dans `dist` vérifiée, smoke test de l'exe construit OK (lancement, fenêtre « Bordereaux
+  & Ventes », journal de démarrage écrit, fermeture automatique après 8 s), asset retéléchargé
+  depuis GitHub et SHA-256 vérifié. Le passage 3.7 → 3.8 se fait par la mise à jour en un clic
+  de la bannière (l'installeur 3.8 relance l'application).
 - **Release GitHub v3.7 publiée** (27/12/2026, « Latest ») :
   https://github.com/gokilla49/vinted-bordereaux/releases/tag/v3.7 — asset
   `BordereauxVentes-Setup-3.7.exe` (61 165 789 octets, SHA-256
