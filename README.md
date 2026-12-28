@@ -9,11 +9,11 @@ Application Windows **native** (PySide6) qui lit tes mails Vinted (ou des `.eml`
 - **Ventes & bénéfices** : lit les mails « Ton article s'est vendu ! » (prix, date, photo). Tu saisis tes coûts (achat, livraison, autres) et l'appli calcule bénéfices, marge, graphiques et statistiques (rythme, meilleur jour, délais…). Seules les ventes **confirmées** (« La transaction est finalisée ») entrent dans le chiffre d'affaires. Export CSV (compatible Excel FR).
 - **Boîte mail** : la connexion se configure directement dans l'appli (bouton « Réglages »), avec un test de connexion et la liste de tes dossiers. Aucun redémarrage nécessaire : les réglages s'appliquent immédiatement.
 
-Elle ne se connecte jamais à ton compte Vinted : uniquement à ta boîte mail (IMAP, lecture seule), aux pages publiques de suivi des transporteurs, aux images produits Vinted (vignettes, mises en cache) et à GitHub pour la vérification de version.
+Elle se connecte à ta boîte mail (IMAP, lecture seule), aux pages publiques de suivi des transporteurs, aux images produits Vinted (vignettes, mises en cache) et à GitHub pour la vérification de version. En option, si tu enregistres un **jeton Vinted** (`access_token_web`) dans **Réglages → Compte Vinted**, elle lit ton propre profil et demande à Vinted le bordereau d'envoi d'une vente (que Vinted envoie ensuite par e-mail) — jamais de recherche d'articles, jamais de scraping.
 
 ## Installer l'application (Windows 10 22H2 / 11)
 
-1. Double-clique sur **`BordereauxVentes-Setup-3.8.exe`**.
+1. Double-clique sur **`BordereauxVentes-Setup-3.9.exe`**.
 2. Suis l'assistant (aucun droit administrateur demandé, installation pour ton compte).
    Tu peux cocher « raccourci sur le Bureau » et « démarrer avec Windows ».
 3. Lance **Bordereaux & Ventes** depuis le raccourci : la fenêtre s'ouvre, comme n'importe
@@ -30,7 +30,7 @@ colis parti rouvre aussi la fenêtre. Les erreurs sont journalisées dans `data/
 **Raccourcis clavier** : `F5` synchroniser · `Ctrl+F` aller à la recherche (page Bordereaux) ·
 `Échap` effacer la recherche (page Bordereaux) · `Ctrl+Q` quitter pour de bon.
 
-**Interface (v3.8)** : refonte « Vinted affirmé » — barre latérale de navigation (Bordereaux,
+**Interface (v3.9)** : refonte « Vinted affirmé » — barre latérale de navigation (Bordereaux,
 Ventes & bénéfices, Réglages), cartes à ombres douces, boutons et titres à icônes dessinées,
 notifications discrètes en bas de fenêtre après chaque action. La fenêtre s'adapte de **760 × 560**
 à un grand écran : sous ~1250 px la barre latérale se replie en icônes, la liste des bordereaux
@@ -45,6 +45,13 @@ des coûts et de la date de mise en vente visibles même sur une ligne sélectio
 La v3.8 ajoute l'impression des bordereaux en 10 × 15 cm sur imprimante d'étiquettes
 (file Windows « Y41BT Label »…), l'aperçu avant impression après recadrage automatique, le
 filigrane du nom d'article placé dans un espace vide et un dialogue d'impression responsive.
+
+La v3.9 ajoute la carte **Réglages → Compte Vinted** : connexion avec ton jeton
+`access_token_web` (profil affiché et mis en cache 24 h dans `data/vinted_api/`, jeton
+chiffré DPAPI) et la **demande automatique du bordereau d'envoi** à Vinted quand la synchro
+e-mail détecte une nouvelle vente — Vinted envoie ensuite le bordereau par e-mail, que
+l'appli importe comme d'habitude. Aucune recherche d'articles ni scraping ; requêtes
+espacées, pause automatique après blocage.
 
 **Thème** : l'interface suit le thème clair/sombre de Windows — palette Vinted v2 (fond teinté
 `#eef5f5`, teal `#007782` / aqua `#00bfae`, ambre `#ffb000` en clair ; anthracite et teal clair en
@@ -97,7 +104,7 @@ powershell -NoProfile -File packaging\build.ps1
 ```
 
 - `dist\BordereauxVentes\BordereauxVentes.exe` : le programme (mode « dossier », démarrage rapide).
-- `packaging\Output\BordereauxVentes-Setup-3.8.exe` : l'installeur à distribuer.
+- `packaging\Output\BordereauxVentes-Setup-3.9.exe` : l'installeur à distribuer.
 
 Prérequis sur la machine de compilation : `pip install -r requirements.txt` (inclut PyInstaller)
 et Inno Setup 7. Le script utilise automatiquement `.venv\Scripts\python.exe` s'il existe.
