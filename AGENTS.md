@@ -59,6 +59,24 @@ de commit en local sans push, et ne pas attendre la fin d'une série de modifica
 - `data/` ne doit **jamais** entrer dans le paquet ni dans l'installeur : il est exclu des deux.
 
 
+## Interface responsive (obligatoire)
+
+Toute nouveauté visible dans l'interface (dialogue, bouton, carte, panneau, liste, aperçu,
+message) doit être **responsive** :
+
+- s'ouvrir à une taille qui tient dans l'écran disponible (`_fit_to_screen`) et rester utilisable
+  dans une fenêtre réduite (760 × 560) sans jamais déborder horizontalement ni couper un libellé
+  (boutons, titres, légendes, « Page n » des vignettes…) ;
+- se replier en une seule colonne ou en bande horizontale sous ~720–860 px (voir
+  `SettingsDialog` et `PrintPreviewDialog._apply_responsive`), les grandes surfaces (aperçu,
+  tableaux) s'adaptant à la place restante ;
+- générer ses vignettes/icônes en double résolution (`QPixmap.setDevicePixelRatio(2.0)`) pour
+  rester nettes à 125–200 % d'affichage ;
+- être testée hors écran **en large et en étroit** (non-débordement, pas de troncature : voir
+  `test_settings_dialog_responsive_cards` et `test_print_preview_dialog_is_responsive` dans
+  `tests/test_ui.py`). Un ajout d'interface sans test large + étroit n'est pas prêt à committer.
+
+
 ## Interdits
 
 - **Ne jamais** committer `data/` (mots de passe IMAP, PDF bordereaux), `.env`,

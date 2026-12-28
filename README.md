@@ -3,7 +3,7 @@
 Application Windows **native** (PySide6) qui lit tes mails Vinted (ou des `.eml` que tu déposes) :
 
 - **Bordereaux** : récupère le PDF joint, l'associe à l'article (avec sa photo), regroupe les bordereaux d'un même article et les fusionne en un PDF.
-- **Impression des bordereaux** : coche un ou plusieurs bordereaux puis clique sur **Imprimer** dans la barre d'outils : l'appli isole automatiquement la partie utile du bordereau (le cadre de l'étiquette, sans la notice ni les autres panneaux de la page A4), la redimensionne pour l'ajuster en **10 × 15 cm** et te montre d'abord un **aperçu avant impression** de chaque page finale (après recadrage et filigrane). L'envoi sur l'imprimante d'étiquettes (par exemple la file Windows « Y41BT Label ») n'a lieu qu'après confirmation, avec le **nom de l'article** en tout petit en filigrane gris clair en bas de l'étiquette. L'imprimante et le filigrane se règlent dans **Réglages → Impression des bordereaux** (voir la section dédiée ci-dessous).
+- **Impression des bordereaux** : coche un ou plusieurs bordereaux puis clique sur **Imprimer** dans la barre d'outils : l'appli isole automatiquement la partie utile du bordereau (le cadre de l'étiquette, sans la notice ni les autres panneaux de la page A4), la redimensionne pour l'ajuster en **10 × 15 cm** et te montre d'abord un **aperçu avant impression** de chaque page finale (après recadrage et filigrane). L'envoi sur l'imprimante d'étiquettes (par exemple la file Windows « Y41BT Label ») n'a lieu qu'après confirmation, avec le **nom de l'article** en tout petit en filigrane gris clair **dans un espace vide** de l'étiquette (jamais sur un texte, un code-barres ou une bande noire). L'imprimante et le filigrane se règlent dans **Réglages → Impression des bordereaux** (voir la section dédiée ci-dessous).
 - **Suivi de colis** : le transporteur est déduit du n° de suivi (Colissimo, Chronopost, Mondial Relay, Vinted Go…) et son service public est interrogé — sans compte ni clé — pour savoir si le colis est parti. Un bordereau peut aussi être marqué **« envoyé » à la main** (bouton), et son n° de suivi corrigé ; le bouton « Copier » copie le n° de suivi. Pour les transporteurs sans suivi public (Mondial Relay, GLS, DPD…), **« Ouvrir + marquer envoyé »** ouvre la page du transporteur et marque le colis envoyé en un clic. Dès que le colis est parti, la commande passe dans « En transit » / « Livré ».
   **La vérification tourne toute seule** : au démarrage de l'appli puis à l'intervalle choisi (60 min par défaut), sans navigateur ouvert ; la liste se met à jour et annonce les colis détectés comme partis (barre d'état et notification). Réglable dans **Réglages → Suivi automatique des colis** (ou `data/settings.json` : `"tracking": {"auto": true, "interval_min": 60}`). Le bouton « Vérifier les suivis » force un passage.
 - **Ventes & bénéfices** : lit les mails « Ton article s'est vendu ! » (prix, date, photo). Tu saisis tes coûts (achat, livraison, autres) et l'appli calcule bénéfices, marge, graphiques et statistiques (rythme, meilleur jour, délais…). Seules les ventes **confirmées** (« La transaction est finalisée ») entrent dans le chiffre d'affaires. Export CSV (compatible Excel FR).
@@ -36,7 +36,9 @@ notifications discrètes en bas de fenêtre après chaque action. La fenêtre s'
 à un grand écran : sous ~1250 px la barre latérale se replie en icônes, la liste des bordereaux
 passe en cartes à deux étages, les KPI et graphiques de la page Ventes se réorganisent et les
 colonnes secondaires du tableau s'effacent ; les Réglages s'ouvrent à la taille de l'écran
-disponible et passent en une colonne sous 860 px, sans contenu coupé à droite.
+disponible et passent en une colonne sous 860 px, sans contenu coupé à droite. L'aperçu avant
+impression suit la même règle : il s'ouvre à la taille de l'écran et, sous 720 px, les vignettes
+passent en bande horizontale au-dessus de l'aperçu, sans libellé coupé.
 Le format des mails et la base de données sont inchangés (mise à jour sans perte).
 La v3.6 corrige aussi le fond de la carte « Meilleurs articles » et rend les cases d'édition
 des coûts et de la date de mise en vente visibles même sur une ligne sélectionnée.
@@ -152,18 +154,24 @@ Sans IMAP, tu peux glisser des fichiers `.eml` dans la fenêtre ou utiliser **Aj
    page), Vinted Go, Colissimo 100 × 120 mm (centré) et Chrono Relais / Chronopost (pivoté).
    Si aucun cadre n'est détecté, l'appli se rabat sur le recadrage des marges blanches. Une page
    contenant plusieurs étiquettes produit une page 10 × 15 par étiquette. Le nom de l'article est
-   ajouté en bas à gauche, en tout petit et en gris clair, pour ne gêner ni les codes-barres ni
-   les mentions du transporteur.
+   ajouté en tout petit et en gris clair, **dans un espace vide** de l'étiquette (de préférence
+   vers le bas, centré dans la zone libre) : il ne recouvre jamais un texte, un code-barres, un
+   cadre ni une bande noire ; s'il ne reste aucune place libre, il n'est pas ajouté plutôt que
+   de gêner l'impression.
 4. Une fenêtre **Aperçu avant impression** s'ouvre avant tout envoi : vignettes de toutes les
    pages à gauche, grand aperçu de la page sélectionnée à droite (« Page n / N ») et nom de
    l'imprimante qui recevra le travail. Ce que tu vois est exactement ce qui sera imprimé
    (recadrage, rotation et filigrane compris). Clique sur **Imprimer** pour lancer l'impression,
    ou sur **Annuler** pour ne rien imprimer. Si aucune imprimante n'est détectée, le bouton
    Imprimer de l'aperçu est désactivé et un message te renvoie vers **Réglages → Impression des
-   bordereaux**.
+   bordereaux**. La fenêtre d'aperçu s'adapte à l'écran et, en mode étroit, affiche les vignettes
+   en bande horizontale au-dessus de l'aperçu ; les vignettes restent nettes en 125–200 %
+   d'affichage.
 5. Après confirmation, l'impression est envoyée au pilote Windows et un message (barre d'état +
-   notification) confirme le nombre de bordereaux envoyés. Les bordereaux sans PDF lisible sont
-   ignorés avec un message, également rappelé dans l'aperçu.
+   notification) confirme le nombre de bordereaux envoyés. L'étiquette est rendue en haute
+   définition (600 dpi pour l'impression, 300 dpi pour l'aperçu) puis réduite proprement à la
+   résolution du pilote, pour des codes-barres et des textes nets. Les bordereaux sans PDF
+   lisible sont ignorés avec un message, également rappelé dans l'aperçu.
 
 Le choix de l'imprimante et du filigrane est mémorisé par utilisateur (réglages Qt de
 l'application) ; il ne dépend pas du dossier `data/`. À l'installation, `pip install -r

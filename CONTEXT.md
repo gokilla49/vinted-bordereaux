@@ -7,6 +7,10 @@
 - Après édition : `python -m py_compile app.py vinted\*.py` puis `python -m pytest -q`
   (suite versionnée dans `tests/`, verte obligatoire ; voir `AGENTS.md`).
 - **Ne lire que le module concerné** (tableau §2) : le projet est découpé pour économiser les tokens.
+- **Toute nouveauté d'interface doit être responsive** (règle détaillée : `AGENTS.md`, section
+  « Interface responsive ») : dialogue qui tient dans l'écran, repli en une colonne ou bande
+  horizontale en étroit, aucun débordement ni libellé coupé, testé en large et en étroit dans
+  `test_ui.py` ; vignettes/icônes en double résolution.
 
 ## 2. Carte du code (où toucher pour…)
 | Besoin | Fichier | Contenu |
@@ -24,7 +28,7 @@
 | Ventes, statuts, catégories | `vinted/sales.py` | `LAB_*`, `STATUS_*`, `label_categories`, `sale_statuses`, `label_dt` |
 | Transporteurs, suivi de colis | `vinted/tracking.py` | `CARRIERS`, laposte/Vinted Go, `tracking_refresh` |
 | Suivi automatique en fond + réglage | `vinted/autotracking.py` | cycle horaire, `auto_tracking_config_set`, état dans `data/auto_tracking.json` |
-| Impression des bordereaux | `vinted/printing.py` | **10 × 15 cm** : `available_printers`/`resolve_printer` (choix enregistré, sinon imprimante d'étiquettes type « Y41BT Label », sinon défaut Windows) ; **détection automatique du cadre d'étiquette** (`_label_candidate_regions` sur les objets vectoriels/images pdfium dont les deux côtés sont entre 70 et 175 mm : plus grande surface, cadres ≥ 85 % de celle-ci, dédoublonnage par recouvrement > 50 %, ordre de lecture `_reading_order`), `_region_to_canvas` coupe sur le cadre (+0,5 mm), applique un quart de tour -90° si le cadre est en paysage (Chronopost), `_fit_on_canvas` centre sans déformer sur la page 100 × 150 mm ; repli `_sheet_to_canvas` = recadrage des marges blanches (`content_bbox`, seuil 245) si aucun cadre, pages `/Rotate` ≠ 0 laissées au repli, une page à plusieurs étiquettes = plusieurs pages 10 × 15 ; familles réelles de l'app installée (17 PDF) : Mondial Relay/InPost 100,1 × 150,1 mm, Vinted Go 96,7 × 139,7 mm, Colissimo 100,5 × 120,5 mm, Chrono Relais/Chronopost 145,3 × 111,5 mm paysage pivoté ; filigrane gris clair du nom d'article (7 pt, bas gauche, 2,5 mm, texte tronqué) ; impression `QPrinter` (QtPrintSupport, un bordereau par page), `output_path` pour écrire un PDF de contrôle ; `LABEL_DPI = 300` (le pilote Y41BT est à 203 dpi) |
+| Impression des bordereaux | `vinted/printing.py` | **10 × 15 cm** : `available_printers`/`resolve_printer` (choix enregistré, sinon imprimante d'étiquettes type « Y41BT Label », sinon défaut Windows) ; **détection automatique du cadre d'étiquette** (`_label_candidate_regions` sur les objets vectoriels/images pdfium dont les deux côtés sont entre 70 et 175 mm : plus grande surface, cadres ≥ 85 % de celle-ci, dédoublonnage par recouvrement > 50 %, ordre `_reading_order`) ; `_render_region` rend **directement le cadre** (+0,5 mm) via `page.render(crop=…)` à **`LABEL_DPI = 600`** sans rasteriser la page A4 (repli page entière plafonné à `FALLBACK_DPI = 400`), `_region_image_to_canvas` applique un quart de tour -90° si cadre paysage (Chronopost), `_fit_on_canvas` centre sans déformer sur 100 × 150 mm (canvas 2362 × 3543 px à 600 dpi) ; repli `_sheet_to_canvas` = marges blanches (`content_bbox`, seuil 245), pages `/Rotate` ≠ 0 au repli, page multi-étiquettes = plusieurs pages 10 × 15 ; familles réelles de l'app installée (17 PDF) : Mondial Relay/InPost 100,1 × 150,1 mm, Vinted Go 96,7 × 139,7 mm, Colissimo 100,5 × 120,5 mm, Chrono Relais/Chronopost 145,3 × 111,5 mm paysage pivoté ; **filigrane** `draw_watermark` : gris clair semi-transparent (7 pt, 6 puis 5 pt), placé par `_find_watermark_spot` dans une **bande blanche** (analyse 480 px, seuil 245, balayage bas→haut, centré dans la plage libre, marges 2,5 mm / 1 mm) — ne recouvre jamais l'encre, s'abstient si aucune place ; impression `QPrinter` (QtPrintSupport) : canvas réduit en douceur à la taille du viewport (pilote Y41BT 203 dpi), un bordereau par page, `output_path` pour un PDF de contrôle |
 | Fenêtre native | `vinted/ui/main_window.py` | fenêtre, **barre latérale** (`sidebar.py`) + barre supérieure responsive (menu ⋯ en étroit), page Bordereaux (toolbar 2 rangées, chips de catégories cliquables via `flow_layout.py`, bouton **Imprimer (n)** à côté de Fusionner), tray, instance unique (`data/app.lock`), suivi auto annoncé, synchro auto des mails (`_maybe_auto_sync`), bannière « mise à jour disponible », raccourcis clavier, journal, `run()` |
 | Barre latérale / flux | `vinted/ui/sidebar.py`, `flow_layout.py` | nav teal dégradée (étendue 226 px / icônes 68 px ; repli dès que la barre supérieure ne tient plus : `width < 1080` ou `width - 226 < TOPBAR_MIN 1030` ≈ 1256 px), `FlowLayout` (retour à la ligne des chips) |
 | Liste des bordereaux | `vinted/ui/labels_view.py` | **virtualisée** : `_LabelsModel` (modèle plat catégorie → groupe → ligne) + `LabelDelegate` (peinture QPainter + hit-test : case, boutons à icônes, lien, fusion de groupe) ; mode ligne (≥ 760 px) ↔ carte 2 étages (< 760 px) ↔ boutons icônes seules (< 520 px) ; liseré de catégorie, pills, états vides illustrés ; filtre catégorie, recherche, tri, compact |
@@ -32,11 +36,11 @@
 | Graphiques natifs | `vinted/ui/charts.py` | `BarChart`, `LineChart`, `DonutChart` (QPainter) |
 | Vignettes photos | `vinted/ui/photos.py` | `PhotoCache` (réseau asynchrone + cache `data/photos/`), `Thumb`, `rounded_pixmap` ; le délégué de la liste et la page Ventes dessinent via le cache |
 | Dialogues | `vinted/ui/settings_dialog.py`, `tracking_dialog.py`, `toast.py` | réglages en cartes (boîte mail, suivi auto, synchro auto, **Impression des bordereaux** : imprimante + filigrane, maintenance) + liste des boîtes en cartes ; dialogue dimensionné à l'écran disponible à l'ouverture, 1 colonne < 860 px, formulaire qui ne déborde jamais horizontalement (rangées en FlowLayout, `WrapLongRows` en étroit) ; suivi d'un colis en cartes à icônes (« Copier », « Ouvrir + marquer envoyé ») ; toast flottant de confirmation |
-| Aperçu avant impression | `vinted/ui/print_preview.py` | `PrintPreviewDialog(pages, printer_name, message, parent)` : vignettes `QListWidget` en mode icônes (92 × 138, « Page n »), grand aperçu `QLabel` recalculé au redimensionnement, légende « Page n / N », nom de l'imprimante (ou avertissement ambre), boutons **Annuler** / **Imprimer** (Imprimer désactivé sans page ou sans imprimante, bouton par défaut = Entrée) ; aucun envoi avant acceptation, Échap = annuler |
-| Synchro IMAP, actions | `vinted/ui/sync.py`, `actions.py` | `sync_all`, marquer envoyé, suivi, suppression, fusion PDF, `_label_print_jobs` (bordereaux → couples PDF + article, compte des ignorés), `preview_labels` (mêmes transformations que l'impression, rendu 150 dpi → liste de `QImage`), `print_labels` (→ `printing.print_labels`), import `.eml`, relance |
+| Aperçu avant impression | `vinted/ui/print_preview.py` | `PrintPreviewDialog(pages, printer_name, message, parent)` : **responsive** — `_fit_to_screen` (taille écran), `_apply_responsive` : ≥ 720 px vignettes à gauche (154 px) + grand aperçu à droite, < 720 px vignettes en bande horizontale au-dessus (`QBoxLayout` basculé) ; **vignettes 2×** (icônes 84 × 126, `devicePixelRatio 2`), hauteur de case calculée avec `fontMetrics` (libellé « Page n » jamais coupé), grand aperçu recalculé sur `resizeEvent` **et** `eventFilter` de la zone d'aperçu (DPR respecté, jamais tronqué) ; légende « Page n / N », imprimante (ou avertissement ambre), boutons **Annuler** / **Imprimer** (désactivé sans page ou sans imprimante ; Entrée = Imprimer, Échap = annuler) ; aucun envoi avant acceptation |
+| Synchro IMAP, actions | `vinted/ui/sync.py`, `actions.py` | `sync_all`, marquer envoyé, suivi, suppression, fusion PDF, `_label_print_jobs` (bordereaux → couples PDF + article, compte des ignorés), `preview_labels` (mêmes transformations que l'impression, **rendu 300 dpi** `PREVIEW_DPI` → liste de `QImage`), `print_labels` (→ `printing.print_labels`), import `.eml`, relance |
 | Thème | `vinted/ui/theme.py` | palette v2 « Vinted affirmé » (fond `#eef5f5`, carte `#ffffff`, encre `#0e2226`, gris `#42565a`, teal `#007782`, aqua `#00bfae`, ambre `#ffb000`, sidebar `#006b75`/`#00808c`, palette graphiques ardoise/teal), thème sombre équivalent, police de base 11 pt, QSS v2 (cartes radius 14, boutons dégradés, sidebar, `accountList`, `events`), icônes dessinées `icon`/`icon_pixmap`, `add_shadow` |
 | Empaquetage | `packaging/` | `BordereauxVentes.spec`, `installer.iss` (3.7), `build.ps1` |
-| Tests versionnés + CI | `tests/`, `.github/workflows/tests.yml` | pytest : `test_data.py`, `test_secrets.py`, `test_autosync.py`, `test_updates.py`, `test_printing.py` (sélection d'imprimante, rendu 10 × 15 cm, filigrane, sortie PDF, action, détection du cadre d'étiquette, aperçu), `test_ui.py` (Qt offscreen, dont bouton Imprimer avec aperçu, dialogue d'aperçu et carte Réglages), `test_smoke.py` (lancement réel) ; `conftest.py` isole `VINTED_DATA`/QSettings ; CI `windows-latest` sur push/PR |
+| Tests versionnés + CI | `tests/`, `.github/workflows/tests.yml` | pytest : `test_data.py`, `test_secrets.py`, `test_autosync.py`, `test_updates.py`, `test_printing.py` (sélection d'imprimante, rendu 10 × 15 cm, filigrane **jamais sur l'encre** et omis sans place, rendu haute définition, sortie PDF, action, détection du cadre d'étiquette, aperçu), `test_ui.py` (Qt offscreen, dont bouton Imprimer avec aperçu, dialogue d'aperçu **réactif large/étroit**, carte Réglages), `test_smoke.py` (lancement réel) ; `conftest.py` isole `VINTED_DATA`/QSettings ; CI `windows-latest` sur push/PR |
 | Ressources | `static/` | `icon.ico`, `icon.png` uniquement |
 
 ## 3. Fonctionnement (l'essentiel)
@@ -78,18 +82,22 @@
   - **Impression des bordereaux sélectionnés** : bouton **Imprimer (n)** dans la barre d'outils
     (activé dès qu'au moins un bordereau est coché). `MainWindow._print_ids` lit QSettings
     `printing/printer` et `printing/watermark`, puis affiche **d'abord** `PrintPreviewDialog` avec
-    les pages rendues par `actions.preview_labels` (150 dpi, mêmes transformations que
+    les pages rendues par `actions.preview_labels` (300 dpi, mêmes transformations que
     l'impression) et le nom de l'imprimante résolue ; curseur d'attente pendant les rendus.
     **Rien n'est envoyé avant « Imprimer »** dans l'aperçu ; « Annuler » n'imprime rien. Après
     acceptation seulement, `actions.print_labels` transmet à `printing.print_labels` le PDF et le
-    nom d'article de chaque bordereau. Rendu `pypdfium2` à 300 dpi ; **redimensionnement
+    nom d'article de chaque bordereau. Rendu `pypdfium2` **à 600 dpi pour l'impression**
+    (uniquement la zone de l'étiquette, `crop`) et 300 dpi pour l'aperçu ; **redimensionnement
     automatique** : sur une page A4, seul le cadre de l'étiquette de transport est gardé
     (notice, preuve de dépôt, fiche destinataire et points de proximité sont écartés), il est
     pivoté s'il est en paysage (Chronopost) puis ajusté sans déformation et centré sur la page
     **100 × 150 mm** ; repli sur le contenu non blanc si aucun cadre ; page envoyée via `QPrinter`
-    (QtPrintSupport) et son pilote Windows, un bordereau par page ; filigrane = nom d'article en
-    7 pt gris clair semi-transparent en bas à gauche (2,5 mm des bords, tronqué si trop long).
-    Carte
+    (QtPrintSupport) et son pilote Windows (réduction soignée 600 → 203 dpi), un bordereau par
+    page ; filigrane = nom d'article en gris clair semi-transparent (7 pt, réduit à 6 puis 5 pt
+    si besoin), placé automatiquement dans une **zone blanche** de l'étiquette (de préférence
+    vers le bas, centré dans la plage libre) : il ne recouvre jamais texte, cadre, code-barres
+    ni bande noire, et n'est pas ajouté s'il n'y a aucune place libre. L'aperçu s'ouvre à la
+    taille de l'écran et passe en bande de vignettes horizontale sous 720 px. Carte
     **Réglages → Impression des bordereaux** : file d'impression (défaut « Automatique » =
     préfère une imprimante d'étiquettes, sinon défaut Windows) et case de filigrane, écrites
     immédiatement dans QSettings. Les bordereaux sans PDF sont ignorés et signalés.
@@ -195,19 +203,30 @@ powershell -NoProfile -File packaging\build.ps1
   de contrôle des 17 réels : 17 pages en 99,8 × 149,9 mm ; planche contact des 17 sorties
   contrôlée visuellement (hors dépôt).
   **Aperçu avant impression (28/12/2026)** : au clic sur **Imprimer (n)**, `MainWindow._print_ids`
-  rend d'abord les pages finales avec `actions.preview_labels` (150 dpi, mêmes recadrage,
+  rend d'abord les pages finales avec `actions.preview_labels` (300 dpi, mêmes recadrage,
   rotation et filigrane) et ouvre `PrintPreviewDialog` (`vinted/ui/print_preview.py`) : vignettes
   de toutes les pages, grand aperçu de la page choisie, « Page n / N », imprimante qui recevra
   le travail. L'impression réelle (`actions.print_labels` → `printing.print_labels`) n'est
   lancée qu'après **Imprimer** ; **Annuler** n'imprime rien ; sans imprimante détectée, le
   bouton Imprimer de l'aperçu est désactivé. `printing.render_labels` factorise le rendu sans
-  impression. Tests : **51 pytest verts** (13 nouveaux depuis la v3.7 : 10 dans
-  `tests/test_printing.py` dont 4 pour la détection de cadre — Mondial Relay, Colissimo,
-  Chronopost pivoté, étiquettes multiples — et 1 pour l'aperçu ; 3 dans `test_ui.py` : flux du
-  bouton Imprimer avec aperçu/annulation/échec, dialogue d'aperçu et carte Réglages), CI verte :
-  runs `52190380048` (`5970be6`), `52190636671` (`47bf40f`), `52190863690` (`6870123`),
-  `52193008347` (`4c8bac8`, redimensionnement automatique) et `52194835560` (`5215a30`,
-  aperçu avant impression). Recettes réelles du 28/12/2026
+  impression.
+  **Qualité, filigrane et responsive (28/12/2026)** : impression rendue à **600 dpi** uniquement
+  sur la zone de l'étiquette (`page.render(crop=…)`, repli page entière à 400 dpi maxi), aperçu
+  à **300 dpi**, vignettes 2× ; filigrane placé automatiquement dans une zone blanche
+  (`_find_watermark_spot`, 7 → 6 → 5 pt, centré, jamais sur l'encre, omis sans place libre) —
+  vérifié sur les 17 PDF réels de l'app installée : 0 pixel encré modifié pour chacun (planche
+  contact hors dépôt) ; dialogue d'aperçu responsive (large : vignettes à gauche ; < 720 px :
+  bande horizontale au-dessus, aperçu entier sans troncature, libellés « Page n » complets,
+  `_fit_to_screen`, vignettes DPR 2). Règle « toute nouveauté d'interface doit être responsive,
+  testée en large et en étroit » ajoutée dans `AGENTS.md` (section dédiée) et `CONTEXT.md` §1.
+  Tests : **55 pytest verts** (17 nouveaux depuis la v3.7 : 13 dans `tests/test_printing.py` —
+  imprimante, 10 × 15, filigrane dont 2 tests « jamais sur l'encre / omis sans place », haute
+  résolution, sortie PDF, action, 4 détections de cadre, aperçu — et 4 dans `test_ui.py` : flux
+  du bouton Imprimer avec aperçu/annulation/échec, dialogue d'aperçu, dialogue responsive,
+  carte Réglages), CI verte : runs `52190380048` (`5970be6`), `52190636671` (`47bf40f`),
+  `52190863690` (`6870123`), `52193008347` (`4c8bac8`), `52194835560` (`5215a30`), `52195484118`
+  (`1bae889`, vignettes « Page n » entières) et `52196858973` (`2aeea90`, qualité 600/300 dpi,
+  filigrane dans un espace vide, dialogue responsive). Recettes réelles du 28/12/2026
   avec une étiquette synthétique de test (« BORDEREAU DE TEST », aucune donnée client) :
   la première (étiquette simple) a été envoyée par `printing.print_labels` à la file Windows
   **« Y41BT Label »** (pilote LabelPrinter 1.1.3.1, USB001, format du ticket 100 × 150 mm,
