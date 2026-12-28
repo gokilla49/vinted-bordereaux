@@ -171,7 +171,7 @@ powershell -NoProfile -File packaging\build.ps1
   `VINTED_NO_UPDATE_CHECK=1` (tests).
 
 ## 6. État
-- **v3.9 (en cours, 28/12/2026)** : **API Vinted en lecture seule** — nouvelle carte
+- **v3.9 (28/12/2026, release publiée)** : **API Vinted en lecture seule** — nouvelle carte
   **Réglages → Compte Vinted** : colle le jeton `access_token_web` (récupéré dans le navigateur),
   se connecte à `GET /api/v2/users/current` et affiche le profil (pseudo, note, avis, abonnés,
   articles, localisation, badges). Aucune recherche d'articles, aucune messagerie, aucune
@@ -213,6 +213,17 @@ powershell -NoProfile -File packaging\build.ps1
   découverte des commandes à expédier, anti-doublon, arrêt sur blocage, déclenchement par
   synchro d'une nouvelle vente — et 3 dans `test_ui.py` : connexion réussie + échec sans
   enregistrement, carte réactive large/étroit, affichage depuis le cache sans requête).
+  **Release GitHub v3.9 publiée** (28/12/2026, « Latest ») :
+  https://github.com/gokilla49/vinted-bordereaux/releases/tag/v3.9 — asset
+  `BordereauxVentes-Setup-3.9.exe` (66 612 391 octets, SHA-256
+  `19E24CABCE4B76C474CC0E9573E68EB4598B31089F4018EEFD69F157C6E19EB1`), tag `v3.9` sur le commit
+  `1eac655` (« Version 3.9 : API Vinted (compte, cache, bordereau d'envoi automatique) et
+  documentation »). Build PyInstaller + Inno Setup 7 OK (`curl_cffi` + `libcurl-impersonate`
+  présents dans `_internal`, absence de `data/` dans `dist` vérifiée). Smoke de l'exe construit
+  non exécuté : Windows SmartScreen a bloqué le lancement (fenêtre non visible dans la session
+  de build) ; le lancement hors écran reste couvert par `test_smoke.py`, 81 tests verts, CI
+  verte (run `52395733963`). Le passage 3.8 → 3.9 se fait par la bannière de mise à jour en un
+  clic (l'installeur 3.9 relance l'application).
 - **v3.5 : refonte UI « Vinted affirmé » terminée** (phases A à F de `PLAN_UI.md`, 27 tests) —
   palette v2 (fond teinté, aqua/ambre, tokens), QSS v2 (cartes radius 14, boutons dégradés),
   icônes dessinées (`theme.icon`), ombres, anneau « Éditorial G1 » ; barre latérale gauche teal
