@@ -20,16 +20,22 @@ import math
 from pathlib import Path
 import unicodedata
 
-from PySide6.QtCore import QRect, QSizeF, Qt
+from PySide6.QtCore import QPointF, QRect, QSizeF, Qt
 from PySide6.QtGui import (QColor, QFont, QFontMetrics, QImage, QPageLayout, QPageSize, QPainter,
                            QTransform)
 from PySide6.QtPrintSupport import QPrinter, QPrinterInfo
 
 LABEL_WIDTH_MM = 100.0
 LABEL_HEIGHT_MM = 150.0
-LABEL_DPI = 300            # résolution de rendu des PDF (l'imprimante en reprend 203 dpi)
+LABEL_DPI = 600            # rendu d'impression (l'imprimante en reprend 203 dpi) ; aperçu : 300
+FALLBACK_DPI = 400         # repli sans cadre : page entière rendue à 400 dpi maxi (mémoire)
 WATERMARK_DPI_PT = 7.0     # taille du filigrane (points typographiques)
 WATERMARK_MARGIN_MM = 2.5  # distance du filigrane au bord de l'étiquette
+WATERMARK_PAD_Y_MM = 1.0   # marge verticale autour du filigrane
+WATERMARK_MIN_WIDTH_MM = 12.0  # largeur minimale utile pour placer le filigrane
+WATERMARK_SIZES_PT = (WATERMARK_DPI_PT, 6.0, 5.0)  # tailles essayées (on reste dans un espace vide)
+WATERMARK_ANALYSIS_WIDTH = 480  # largeur d'analyse de l'image (rapide) pour trouver une zone vide
+WATERMARK_WHITE_THRESHOLD = 245  # en dessous : encre (texte, code-barres, cadre…)
 LABEL_MIN_SIDE_MM = 70.0   # plus petit côté d'un cadre « étiquette » candidat
 LABEL_MAX_SIDE_MM = 175.0  # plus grand côté (exclut les panneaux A4 de 135 × 188 mm)
 LABEL_REGION_PAD_MM = 0.5  # marge gardée autour du cadre détecté (trait de bordure)
@@ -162,27 +168,105 @@ def _canvas_size(dpi):
             max(1, int(round(LABEL_HEIGHT_MM / 25.4 * dpi))))
 
 
+def _find_watermark_spot(canvas, needed_w, line_h, min_w):
+    """Cherche une bande blanche libre (aucune encre) pour une ligne de texte de hauteur `line_h`.
+
+    Parcourt l'image de bas en haut, sur une réduction rapide : une colonne est libre sur une
+    bande si aucun pixel plus sombre que WATERMARK_WHITE_THRESHOLD n'y a été vu depuis
+    `line_h`. Retourne (x, y_bas, largeur_plage, largeur_analyse, hauteur_analyse, lignes)
+    pour la bande la plus basse contenant une plage d'au moins `needed_w` ; à défaut, la plus
+    large plage libre rencontrée (si elle atteint `min_w`) ; None si aucun espace ne convient.
+    """
+    cw, ch = canvas.width(), canvas.height()
+    if cw < 8 or ch < 8:
+        return None
+    aw = min(cw, WATERMARK_ANALYSIS_WIDTH)
+    ah = max(1, int(round(ch * aw / cw)))
+    small = canvas.scaled(aw, ah, Qt.AspectRatioMode.IgnoreAspectRatio,
+                          Qt.TransformationMode.SmoothTransformation)
+    gray = small.convertToFormat(QImage.Format.Format_Grayscale8)
+    data = bytes(gray.constBits())
+    bpl = gray.bytesPerLine()
+    rows = max(2, int(math.ceil(line_h * ah / ch)))
+    if rows > ah:
+        return None
+    full_w = max(8, int(math.ceil(needed_w * aw / cw)))
+    min_w_a = max(4, int(math.ceil(min_w * aw / cw)))
+    last_ink = [-1] * aw
+    widest = None
+    for y in range(ah - 1, rows - 2, -1):
+        row = data[y * bpl:y * bpl + aw]
+        for x, v in enumerate(row):
+            if v < WATERMARK_WHITE_THRESHOLD:
+                last_ink[x] = y
+        x = 0
+        best_run = None
+        while x < aw:
+            if y - last_ink[x] < rows:
+                x += 1
+                continue
+            start = x
+            while x < aw and y - last_ink[x] >= rows:
+                x += 1
+            run = x - start
+            if run >= min_w_a and (best_run is None or run > best_run[1]):
+                best_run = (start, run)
+        if best_run is None:
+            continue
+        if best_run[1] >= full_w:
+            return (best_run[0], y, best_run[1], aw, ah, rows)
+        if widest is None or best_run[1] > widest[2]:
+            widest = (best_run[0], y, best_run[1], aw, ah, rows)
+    return widest
+
+
 def draw_watermark(image, article, dpi=LABEL_DPI):
-    """Ajoute le nom de l'article en bas à gauche, petit et gris clair (filigrane)."""
+    """Ajoute le nom de l'article en filigrane gris clair, toujours dans une zone vide.
+
+    La zone est cherchée de préférence vers le bas de l'étiquette, puis centrée dedans : le
+    texte ne recouvre jamais une mention, un code-barres, un cadre ou une bande noire. Si la
+    place manque, la police est réduite (7 → 6 → 5 pt) puis, à défaut, aucun filigrane n'est
+    ajouté plutôt que d'écrire sur l'imprimé.
+    """
     text = " ".join(str(article or "").split())
     if not text:
         return image
-    painter = QPainter(image)
-    try:
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
+    margin = max(4, int(round(dpi * WATERMARK_MARGIN_MM / 25.4)))
+    pad_y = max(2, int(round(dpi * WATERMARK_PAD_Y_MM / 25.4)))
+    min_w = max(8, int(round(dpi * WATERMARK_MIN_WIDTH_MM / 25.4)))
+    for size_pt in WATERMARK_SIZES_PT:
         font = QFont("Segoe UI")
-        font.setPixelSize(max(8, int(round(dpi * WATERMARK_DPI_PT / 72.0))))
+        font.setPixelSize(max(8, int(round(dpi * size_pt / 72.0))))
         font.setWeight(QFont.Weight.Normal)
-        painter.setFont(font)
-        painter.setPen(QColor(95, 95, 95, 105))  # gris clair, semi-transparent
-        margin = max(4, int(round(dpi * WATERMARK_MARGIN_MM / 25.4)))
         metrics = QFontMetrics(font)
-        text = metrics.elidedText(text, Qt.TextElideMode.ElideRight,
-                                  max(10, image.width() - 2 * margin))
-        painter.drawText(margin, image.height() - margin, text)
-    finally:
-        painter.end()
+        line_h = metrics.ascent() + metrics.descent() + 2 * pad_y
+        full_text = metrics.elidedText(text, Qt.TextElideMode.ElideRight,
+                                       max(10, image.width() - 2 * margin))
+        needed_w = metrics.horizontalAdvance(full_text) + 2 * margin
+        spot = _find_watermark_spot(image, needed_w, line_h, min_w)
+        if spot is None:
+            continue
+        x_a, y_b, run_a, aw, ah, rows = spot
+        run_full = run_a * image.width() / float(aw)
+        avail = run_full - 2 * margin
+        if avail < max(10, int(round(dpi * 6 / 25.4))):
+            continue
+        shown = metrics.elidedText(text, Qt.TextElideMode.ElideRight, int(avail))
+        if not shown:
+            continue
+        band_bottom = (y_b + 1) * image.height() / float(ah)
+        text_x = x_a * image.width() / float(aw) + (run_full - metrics.horizontalAdvance(shown)) / 2.0
+        baseline = band_bottom - pad_y - metrics.descent()
+        painter = QPainter(image)
+        try:
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
+            painter.setFont(font)
+            painter.setPen(QColor(95, 95, 95, 105))  # gris clair, semi-transparent
+            painter.drawText(QPointF(text_x, baseline), shown)
+        finally:
+            painter.end()
+        return image
     return image
 
 
@@ -274,19 +358,26 @@ def _sheet_to_canvas(image, dpi=LABEL_DPI, crop=True):
     return _fit_on_canvas(content, dpi)
 
 
-def _region_to_canvas(image, rect, page_w, page_h, angle, dpi=LABEL_DPI):
-    """Coupe l'image sur un cadre détecté (points PDF), pivote puis ajuste sur 100 × 150 mm."""
-    sx = image.width() / float(page_w)
-    sy = image.height() / float(page_h)
+def _render_region(page, rect, page_w, page_h, dpi=LABEL_DPI):
+    """Rend directement le cadre détecté (+ 0,5 mm) à `dpi`, sans rasteriser toute la page A4."""
     pad = LABEL_REGION_PAD_MM / 25.4 * 72.0
-    x0, y0, x1, y1 = rect[0] - pad, rect[1] - pad, rect[2] + pad, rect[3] + pad
-    px0 = max(0, int(math.floor(x0 * sx)))
-    px1 = min(image.width(), int(math.ceil(x1 * sx)))
-    py0 = max(0, int(math.floor(image.height() - y1 * sy)))
-    py1 = min(image.height(), int(math.ceil(image.height() - y0 * sy)))
-    if px1 - px0 < 8 or py1 - py0 < 8:
+    x0 = max(0.0, rect[0] - pad)
+    y0 = max(0.0, rect[1] - pad)
+    x1 = min(float(page_w), rect[2] + pad)
+    y1 = min(float(page_h), rect[3] + pad)
+    if x1 - x0 < 1 or y1 - y0 < 1:
         return None
-    content = image.copy(QRect(px0, py0, px1 - px0, py1 - py0))
+    crop = (x0, y0, max(0.0, page_w - x1), max(0.0, page_h - y1))
+    bitmap = page.render(scale=dpi / 72.0, crop=crop)
+    try:
+        return _bitmap_to_image(bitmap)
+    finally:
+        bitmap.close()
+
+
+def _region_image_to_canvas(image, angle, dpi=LABEL_DPI):
+    """Pivote éventuellement l'image du cadre puis l'ajuste sur la page 100 × 150 mm."""
+    content = image
     if angle:
         content = content.transformed(QTransform().rotate(angle),
                                       Qt.TransformationMode.SmoothTransformation)
@@ -296,8 +387,9 @@ def _region_to_canvas(image, rect, page_w, page_h, angle, dpi=LABEL_DPI):
 def label_pages(pdf_path, article="", dpi=LABEL_DPI, crop=True, watermark=True):
     """Retourne les images 10 × 15 cm d'un PDF de bordereau (une par étiquette du PDF).
 
-    Avec crop=True (défaut), chaque page est découpée sur son cadre d'étiquette détecté ;
-    une page contenant plusieurs étiquettes produit plusieurs images. Sans cadre, la page est
+    Avec crop=True (défaut), seul le cadre de chaque étiquette est rendu (directement à `dpi`,
+    sans rasteriser toute la page A4) ; une page contenant plusieurs étiquettes produit
+    plusieurs images. Sans cadre détecté, la page est rendue à FALLBACK_DPI au plus puis
     recadrée de ses marges blanches. Avec crop=False, la page entière est ajustée telle quelle.
     Lève une exception si le PDF est illisible (l'appelant décide de l'ignorer).
     """
@@ -321,20 +413,22 @@ def label_pages(pdf_path, article="", dpi=LABEL_DPI, crop=True, watermark=True):
                     for rect in regions:
                         # cadre en paysage (Chronopost) : quart de tour pour le remettre en portrait
                         angles[rect] = -90 if (rect[2] - rect[0]) > (rect[3] - rect[1]) else 0
-                bitmap = page.render(scale=dpi / 72.0)
+                canvases = []
+                for rect in regions:
+                    image = _render_region(page, rect, page_w, page_h, dpi)
+                    if image is not None:
+                        canvases.append(_region_image_to_canvas(image, angles[rect], dpi))
+                if not canvases:
+                    # repli : la page entière, à une résolution plafonnée pour limiter la mémoire
+                    fb_dpi = min(dpi, FALLBACK_DPI)
+                    bitmap = page.render(scale=fb_dpi / 72.0)
+                    try:
+                        rendered = _bitmap_to_image(bitmap)
+                    finally:
+                        bitmap.close()
+                    canvases = [_sheet_to_canvas(rendered, dpi=dpi, crop=crop)]
             finally:
                 page.close()
-            try:
-                rendered = _bitmap_to_image(bitmap)
-            finally:
-                bitmap.close()
-            canvases = []
-            for rect in regions:
-                canvas = _region_to_canvas(rendered, rect, page_w, page_h, angles[rect], dpi)
-                if canvas is not None:
-                    canvases.append(canvas)
-            if not canvases:
-                canvases = [_sheet_to_canvas(rendered, dpi=dpi, crop=crop)]
             for canvas in canvases:
                 if watermark:
                     draw_watermark(canvas, article, dpi=dpi)
@@ -400,6 +494,7 @@ def print_labels(jobs, printer_name="", watermark=True, output_path=None, dpi=LA
     painter = QPainter()
     if not painter.begin(printer):
         return False, "Impossible de démarrer l'impression (imprimante occupée ou inaccessible).", 0
+    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
     printed_pages = printed_labels = 0
     ignored = 0
     try:
@@ -412,7 +507,13 @@ def print_labels(jobs, printer_name="", watermark=True, output_path=None, dpi=LA
             for canvas in pages:
                 if printed_pages and not printer.newPage():
                     raise RuntimeError("la nouvelle page a été refusée par le pilote")
-                painter.drawImage(painter.viewport(), canvas)
+                view = painter.viewport()
+                page_img = canvas
+                if canvas.size() != view.size():
+                    # réduction soignée (600 dpi → 203 dpi du pilote Y41BT, ou PDF de contrôle)
+                    page_img = canvas.scaled(view.size(), Qt.AspectRatioMode.IgnoreAspectRatio,
+                                             Qt.TransformationMode.SmoothTransformation)
+                painter.drawImage(view.topLeft(), page_img)
                 printed_pages += 1
             if pages:
                 printed_labels += 1

@@ -201,7 +201,7 @@ def _label_print_jobs(label_ids):
     return jobs, ignored
 
 
-PREVIEW_DPI = 150
+PREVIEW_DPI = 300
 
 
 def preview_labels(label_ids, watermark=True, dpi=PREVIEW_DPI):

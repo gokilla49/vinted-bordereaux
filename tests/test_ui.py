@@ -868,6 +868,60 @@ def test_print_preview_dialog_shows_pages_and_blocks_without_printer(ui_app):
     no_printer.close()
 
 
+def test_print_preview_dialog_is_responsive(ui_app):
+    from PySide6.QtWidgets import QBoxLayout
+
+    from vinted.ui.print_preview import PrintPreviewDialog
+
+    pages = []
+    for _ in range(4):
+        img = QImage(1181, 1772, QImage.Format.Format_RGB32)
+        img.fill(QColor("white"))
+        pages.append(img)
+    dlg = PrintPreviewDialog(pages, printer_name="Y41BT Label",
+                             message="4 page(s) prête(s) à imprimer.")
+    dlg.show()
+    ui_app.processEvents()
+    avail = ui_app.primaryScreen().availableGeometry()
+    assert dlg.width() <= avail.width() and dlg.height() <= avail.height()
+    # la case de vignette contient l'icône ET le libellé « Page n » (jamais coupé)
+    item = dlg.thumbs.item(0)
+    fm_h = dlg.thumbs.fontMetrics().height()
+    assert item.sizeHint().height() >= 126 + fm_h
+    assert dlg.thumbs.gridSize().height() >= item.sizeHint().height()
+
+    # grand format : vignettes à gauche, aperçu à droite
+    dlg.resize(940, 700)
+    ui_app.processEvents()
+    assert dlg._narrow is False
+    assert dlg.body.direction() == QBoxLayout.Direction.LeftToRight
+    assert dlg.thumbs.width() == 154
+    assert dlg.thumbs.horizontalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+
+    # écran étroit : vignettes en bande horizontale au-dessus, rien ne déborde
+    dlg.resize(560, 640)
+    ui_app.processEvents()
+    assert dlg._narrow is True
+    assert dlg.body.direction() == QBoxLayout.Direction.TopToBottom
+    assert dlg.thumbs.height() <= dlg._item_size.height() + 24
+    assert dlg.thumbs.width() > 300
+    for widget in (dlg.thumbs, dlg.preview, dlg.caption, dlg.printer_label, dlg.print_btn,
+                   dlg.reject_btn):
+        if widget.isHidden():
+            continue
+        right = widget.mapTo(dlg, QPoint(widget.width(), 0)).x()
+        assert widget.width() > 0
+        assert right <= dlg.width() + 1, (widget, right, dlg.width())
+    ui_app.processEvents()
+    pix = dlg.preview.pixmap()
+    assert not pix.isNull()
+    # l'image affichée tient entièrement dans la zone d'aperçu (pas de troncature après repli)
+    dpr = float(pix.devicePixelRatio() or 1.0)
+    assert pix.width() / dpr <= dlg.preview.width() + 2
+    assert pix.height() / dpr <= dlg.preview.height() + 2
+    dlg.close()
+
+
 def test_settings_dialog_printing_card_persists(ui_app):
     from unittest import mock
 

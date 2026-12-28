@@ -126,6 +126,51 @@ def test_watermark_elides_long_names_and_skips_empty_article(qapp):
     assert box.top() > blank.height() - 200
 
 
+def test_watermark_never_covers_ink_and_finds_empty_space(qapp):
+    img = QImage(1181, 1772, QImage.Format.Format_RGB32)
+    img.fill(QColor("white"))
+    p = QPainter(img)
+    p.fillRect(0, 0, 1181, 1400, QColor("black"))          # toute la moitié haute est occupée
+    p.fillRect(400, 1500, 400, 200, QColor("black"))        # bloc noir au milieu du bas
+    p.fillRect(0, 1650, 300, 122, QColor("black"))          # coin bas gauche occupé
+    p.end()
+    before = img.copy()
+    printing.draw_watermark(img, "Robe fleurie taille M", dpi=300)
+    assert img != before
+    diff = _diff_bbox(img, before)
+    assert diff is not None
+    # chaque pixel modifié par le filigrane était blanc avant : aucune encre n'est recouverte
+    gb = before.convertToFormat(QImage.Format.Format_Grayscale8)
+    ga = img.convertToFormat(QImage.Format.Format_Grayscale8)
+    bpl_b, bpl_a = gb.bytesPerLine(), ga.bytesPerLine()
+    db, da = bytes(gb.constBits()), bytes(ga.constBits())
+    changed = 0
+    for y in range(diff.top(), diff.bottom() + 1):
+        for x in range(diff.left(), diff.right() + 1):
+            if db[y * bpl_b + x] != da[y * bpl_a + x]:
+                assert db[y * bpl_b + x] >= 245, (x, y, db[y * bpl_b + x])
+                changed += 1
+    assert changed > 0
+    assert img.pixelColor(100, 1700) == QColor("black")
+
+
+def test_watermark_skips_when_no_empty_space(qapp):
+    img = QImage(320, 480, QImage.Format.Format_RGB32)
+    img.fill(QColor("black"))
+    before = img.copy()
+    printing.draw_watermark(img, "Robe fleurie", dpi=300)
+    assert img == before  # mieux vaut pas de filigrane que d'écrire sur l'imprimé
+
+
+def test_print_rendering_uses_high_resolution(qapp, tmp_path):
+    src = _make_label_pdf(tmp_path / "a4.pdf")
+    pages = printing.label_pages(src, watermark=False)  # résolution par défaut = impression
+    assert printing.LABEL_DPI >= 600
+    cw, ch = printing._canvas_size(printing.LABEL_DPI)
+    assert (cw, ch) == (2362, 3543)  # 100 × 150 mm à 600 dpi
+    assert (pages[0].width(), pages[0].height()) == (cw, ch)
+
+
 def test_print_labels_writes_10x15_pdf_pages(qapp, tmp_path, monkeypatch):
     p1 = _make_label_pdf(tmp_path / "a.pdf", 210, 297)
     p2 = _make_label_pdf(tmp_path / "b.pdf", 100, 150)
@@ -319,6 +364,8 @@ def test_preview_labels_returns_cropped_10x15_pages(qapp, tmp_path):
 
     ok, _, plain = actions.preview_labels(["l1", "l2"], watermark=False, dpi=120)
     assert ok and plain[0] != images[0]  # le nom de l'article est bien dans l'aperçu
+    ok, _, hd = actions.preview_labels(["l1", "l2"])  # résolution par défaut de l'aperçu
+    assert ok and (hd[0].width(), hd[0].height()) == (1181, 1772)  # 300 dpi, aperçu net
 
     ok, msg, images = actions.preview_labels(["l1", "l3"], watermark=True, dpi=120)
     assert ok and len(images) == 1 and "1 bordereau(x) sans PDF lisible ignoré(s)" in msg
