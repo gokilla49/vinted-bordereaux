@@ -78,6 +78,11 @@ def sync_all(days=None, with_tracking=True):
         span = days or cfg["days"]
         since_dt = datetime.now() - timedelta(days=int(span))
         seen = set(acc.get("seen_uids") or [])
+        # Fenêtre « Historique » élargie (ou jamais enregistrée) : on relit aussi les mails
+        # déjà vus — certains avaient été marqués vus alors qu'ils étaient hors fenêtre.
+        prev_days = acc.get("seen_days")
+        if prev_days is None or int(span) > int(prev_days):
+            seen = set()
         n_lab = n_sale = n_done = 0
         try:
             with imap_connect(cfg) as M:
@@ -105,12 +110,13 @@ def sync_all(days=None, with_tracking=True):
                     msg = email.message_from_bytes(raw_msg, policy=policy.default)
                     dt = _mail_datetime(msg)
                     if dt is not None and dt < since_dt:
-                        seen.add(u)  # hors fenêtre : marqué vu pour ne pas le retenter
+                        seen.add(u)  # hors fenêtre : marqué vu (relu si la fenêtre s'élargit)
                         continue
                     nl, ns, nc, _ = ingest(msg, db, aid)
                     n_lab, n_sale, n_done = n_lab + nl, n_sale + ns, n_done + nc
                     seen.add(u)
             acc["seen_uids"] = sorted(seen)
+            acc["seen_days"] = int(span)
             acc["last_sync"] = datetime.now().isoformat(timespec="minutes")
             acc["last_error"] = None
             resultats[aid] = {"labels": n_lab, "sales": n_sale, "completed": n_done}

@@ -105,7 +105,40 @@ def test_sync_skips_mails_older_than_days_window(monkeypatch):
     monkeypatch.setattr(sync_mod, "imap_connect", lambda cfg, **k: FakeIMAP())
     res = sync_mod.sync_all(with_tracking=False)
     assert res["ok"] is True
-    # trop vieux pour la fenêtre : pas ingéré, mais marqué vu pour ne pas être retenté
+    # trop vieux pour la fenêtre : pas ingéré, mais marqué vu (relu si la fenêtre s'élargit)
     assert res["sales"] == 0 and res["labels"] == 0
     acc = accounts.get_account(storage.db_load(), aid)
     assert acc["seen_uids"] == ["9"]
+    assert acc["seen_days"] == 90
+
+
+def test_sync_reprocesses_when_days_widened(monkeypatch):
+    from datetime import datetime, timedelta
+
+    aid = _account()
+    # état précédent : l'UID 9 a été marqué vu sous une fenêtre de 90 jours, sans être ingéré
+    db = storage.db_load()
+    acc = accounts.get_account(db, aid)
+    acc["seen_uids"] = ["9"]
+    acc["seen_days"] = 90
+    storage.db_save(db)
+
+    recent = (datetime.now() - timedelta(days=200)).strftime("%a, %d %b %Y %H:%M:%S +0000")
+
+    class FakeIMAP(_EmptyIMAP):
+        def uid(self, cmd, *args):
+            if cmd == "search":
+                return "OK", [b"9"]
+            raw = (b"From: no-reply@vinted.fr\r\n"
+                   b"Subject: Ton article s'est vendu !\r\n"
+                   + f"Date: {recent}\r\n".encode()
+                   + b"Content-Type: text/plain; charset=utf-8\r\n\r\n"
+                   + "PULL a acheté ton article\r\nPULL\r\n10,00 €\r\n".encode("utf-8"))
+            return "OK", [(b"9", raw)]
+
+    monkeypatch.setattr(sync_mod, "imap_connect", lambda cfg, **k: FakeIMAP())
+    # la fenêtre passe de 90 à 365 jours : le mail déjà vu est relu et ingéré
+    res = sync_mod.sync_all(days=365, with_tracking=False)
+    assert res["sales"] == 1
+    acc = accounts.get_account(storage.db_load(), aid)
+    assert acc["seen_days"] == 365
