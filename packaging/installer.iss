@@ -10,7 +10,7 @@
 ;   désinstallation : seuls les fichiers du programme sont remplacés.
 
 #define AppName "Bordereaux & Ventes"
-#define AppVersion "4.0.0"
+#define AppVersion "4.0.1"
 #define AppExe "BordereauxVentes.exe"
 #define AppId "{{8F3C2B41-6D7A-4E52-9C1D-7A5B2E4F9C10}"
 

@@ -115,7 +115,8 @@
   `CONFIRM_DELAY_DAYS` (14 j) → annulée. Rapprochement vente ↔ bordereau
   (`sales.sale_label_links`) : même boîte + même titre, vente antérieure au bordereau ; quand
   une finalisation existe, son **montant** départage les articles vendus plusieurs fois
-  (vente du même prix prioritaire), sinon la plus ancienne vente libre.
+  (vente du même prix prioritaire), sinon la vente antérieure la plus proche dans le temps
+  (Vinted envoie le bordereau juste après la vente ; résiste aux pauses entre deux séries).
 - **Mots de passe** : `data/mail/<compte>/secret` chiffré DPAPI sur Windows (compte Windows
   courant, machine) ; ancien clair lu tel quel et converti au démarrage (`accounts.migrate_secrets`).
 - **Suivi** : transporteurs sans suivi public (Mondial Relay, GLS, DPD, UPS, Relais Colis) →
