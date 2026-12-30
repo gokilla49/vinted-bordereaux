@@ -18,21 +18,54 @@ from vinted.ui.flow_layout import FlowLayout
 
 NARROW_WIDTH = 860
 
+# (nom, serveur IMAP, port SSL) : le port fait partie du préréglage pour ne jamais
+# garder celui d'un autre fournisseur quand on change de fournisseur.
 PRESETS = [
-    ("Infomaniak", "mail.infomaniak.com"),
-    ("Gmail", "imap.gmail.com"),
-    ("Outlook / Hotmail", "outlook.office365.com"),
-    ("Yahoo Mail", "imap.mail.yahoo.com"),
-    ("iCloud", "imap.mail.me.com"),
-    ("Free", "imap.free.fr"),
-    ("Orange", "imap.orange.fr"),
-    ("Autre serveur", ""),
+    ("Infomaniak", "mail.infomaniak.com", 993),
+    ("Gmail", "imap.gmail.com", 993),
+    ("Outlook / Hotmail", "outlook.office365.com", 993),
+    ("Yahoo Mail", "imap.mail.yahoo.com", 993),
+    ("iCloud", "imap.mail.me.com", 993),
+    ("Free", "imap.free.fr", 993),
+    ("Orange", "imap.orange.fr", 993),
+    ("Autre serveur", "", 993),
 ]
+
+# Domaine de l'adresse → fournisseur, pour remplir serveur + port dès la saisie.
+PROVIDERS_BY_DOMAIN = {
+    "infomaniak.com": "Infomaniak", "ik.me": "Infomaniak", "infomaniak.ch": "Infomaniak",
+    "gmail.com": "Gmail", "googlemail.com": "Gmail",
+    "outlook.com": "Outlook / Hotmail", "outlook.fr": "Outlook / Hotmail",
+    "hotmail.com": "Outlook / Hotmail", "hotmail.fr": "Outlook / Hotmail",
+    "live.com": "Outlook / Hotmail", "live.fr": "Outlook / Hotmail", "msn.com": "Outlook / Hotmail",
+    "yahoo.com": "Yahoo Mail", "yahoo.fr": "Yahoo Mail",
+    "icloud.com": "iCloud", "me.com": "iCloud", "mac.com": "iCloud",
+    "free.fr": "Free",
+    "orange.fr": "Orange", "wanadoo.fr": "Orange",
+}
+
+
+def _preset_index(name):
+    for i, preset in enumerate(PRESETS):
+        if preset[0] == name:
+            return i
+    return len(PRESETS) - 1
+
+
+def _preset_for_host(host):
+    """Index du préréglage dont le serveur est `host` (sinon « Autre serveur »)."""
+    host = (host or "").strip().lower()
+    for i, (_name, preset_host, _port) in enumerate(PRESETS):
+        if preset_host and preset_host.lower() == host:
+            return i
+    return len(PRESETS) - 1
 
 PASSWORD_HELP = (
     "<b>Où trouver ce mot de passe ?</b><br>"
     "Infomaniak : Manager → Mail → ton adresse → mot de passe d'application.<br>"
     "Gmail : compte Google → Sécurité → validation en deux étapes → mots de passe des applications.<br>"
+    "iCloud : compte Apple → Connexion et sécurité → mots de passe des apps "
+    "(obligatoire pour l'IMAP ; serveur imap.mail.me.com, port 993).<br>"
     "Outlook : Microsoft bloque souvent les mots de passe simples ; utilise un mot de passe "
     "d'application si ton compte le permet, sinon la connexion échouera."
 )
@@ -165,7 +198,7 @@ class SettingsDialog(QDialog):
         self.label = QLineEdit()
         self.label.setPlaceholderText("Vinted A")
         self.preset = QComboBox()
-        for name, host in PRESETS:
+        for name, host, _port in PRESETS:
             self.preset.addItem(name, host)
         self.preset.currentIndexChanged.connect(self._apply_preset)
         self.host = QLineEdit()
@@ -175,6 +208,7 @@ class SettingsDialog(QDialog):
         self.port.setValue(993)
         self.user = QLineEdit()
         self.user.setPlaceholderText("prenom@exemple.fr")
+        self.user.textChanged.connect(self._on_email_changed)
         self.password = QLineEdit()
         self.password.setEchoMode(QLineEdit.EchoMode.Password)
         self.folder = QComboBox()
@@ -531,6 +565,7 @@ class SettingsDialog(QDialog):
         self.label.setText(acc.get("label") or "")
         self.host.setText(acc.get("host") or "")
         self.port.setValue(int(acc.get("port") or 993))
+        self._show_preset_for_host(acc.get("host") or "")
         self.user.setText(acc.get("user") or "")
         self.password.clear()
         self.password.setPlaceholderText("•••••••• (enregistré)" if acc.get("has_password") else "mot de passe")
@@ -550,7 +585,10 @@ class SettingsDialog(QDialog):
         self.port.setValue(993)
         self.days.setValue(90)
         self.active.setChecked(True)
+        self.preset.blockSignals(True)
         self.preset.setCurrentIndex(0)
+        self.preset.blockSignals(False)
+        self._apply_preset(0)
         self.delete_btn.setEnabled(False)
         self.message.setText("")
         self.label.setFocus()
@@ -567,9 +605,40 @@ class SettingsDialog(QDialog):
         self.folder.blockSignals(False)
 
     def _apply_preset(self, _index):
-        host = self.preset.currentData()
+        """Choisit un fournisseur : son serveur ET son port, jamais celui du précédent."""
+        host, port = self.preset.currentData(), PRESETS[self.preset.currentIndex()][2]
         if host:
             self.host.setText(host)
+            self.port.setValue(int(port or 993))
+
+    def _show_preset_for_host(self, host):
+        """Affiche le fournisseur réellement enregistré (sans réécrire serveur ni port)."""
+        self.preset.blockSignals(True)
+        self.preset.setCurrentIndex(_preset_for_host(host))
+        self.preset.blockSignals(False)
+
+    def _on_email_changed(self, text):
+        """Nouvelle boîte : l'adresse saisie choisit le fournisseur et son port.
+
+        Seulement si le serveur n'a pas été personnalisé (vide ou celui du fournisseur
+        affiché) et en création : modifier une boîte existante ne change rien.
+        """
+        if self.editing is not None:
+            return
+        address = (text or "").strip().lower()
+        if "@" not in address:
+            return
+        provider = PROVIDERS_BY_DOMAIN.get(address.rsplit("@", 1)[1])
+        if not provider:
+            return
+        current_host = self.host.text().strip().lower()
+        preset_host = (self.preset.currentData() or "").lower()
+        if current_host and current_host != preset_host:
+            return  # serveur saisi à la main : on le respecte
+        idx = _preset_index(provider)
+        if idx != self.preset.currentIndex() or current_host != PRESETS[idx][1].lower():
+            self.preset.setCurrentIndex(idx)
+            self._apply_preset(idx)
 
     # ---------- suivi automatique / synchro automatique ----------
     def _load_tracking(self):

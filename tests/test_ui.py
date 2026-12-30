@@ -540,6 +540,61 @@ def test_settings_dialog_responsive_cards(ui_app):
     dlg.close()
 
 
+def test_settings_dialog_provider_preset_and_port(ui_app):
+    """Fournisseur réellement affiché + serveur et port attribués ensemble (iCloud)."""
+    import vinted.ui.settings_dialog as sd
+
+    db = storage.db_load()
+    accounts.upsert_account(db, {"label": "A perso", "host": "imap.exemple.fr", "port": 143,
+                                 "user": "perso@exemple.fr", "password": "secret", "folder": "INBOX",
+                                 "days": 90, "active": True})
+    accounts.upsert_account(db, {"label": "B iCloud", "host": "imap.mail.me.com", "port": 993,
+                                 "user": "alice@icloud.com", "password": "secret2", "folder": "INBOX",
+                                 "days": 90, "active": True})
+    storage.db_save(db)
+
+    dlg = sd.SettingsDialog()
+    # serveur personnalisé : « Autre serveur », port enregistré conservé
+    assert dlg.preset.currentText() == "Autre serveur"
+    assert dlg.host.text() == "imap.exemple.fr" and dlg.port.value() == 143
+    # boîte iCloud : le fournisseur affiché est iCloud (et non Infomaniak), serveur + port exacts
+    dlg._select_by_id(accounts.account_id("imap.mail.me.com", "alice@icloud.com"))
+    assert dlg.preset.currentText() == "iCloud"
+    assert dlg.host.text() == "imap.mail.me.com" and dlg.port.value() == 993
+    assert "iCloud" in dlg.help.text()
+
+    # nouvelle boîte : taper une adresse iCloud choisit le fournisseur, le serveur et le port
+    dlg.new_account()
+    assert dlg.preset.currentText() == "Infomaniak"
+    assert dlg.host.text() == "mail.infomaniak.com" and dlg.port.value() == 993
+    dlg.user.setText("alice@icloud.com")
+    assert dlg.preset.currentText() == "iCloud"
+    assert dlg.host.text() == "imap.mail.me.com" and dlg.port.value() == 993
+    # même adresse en .me / .mac : iCloud aussi
+    dlg.user.setText("alice@me.com")
+    assert dlg.preset.currentText() == "iCloud" and dlg.host.text() == "imap.mail.me.com"
+
+    # changer de fournisseur réattribue le serveur ET le port (jamais un port laissé de côté)
+    dlg.port.setValue(143)
+    dlg.preset.setCurrentIndex(dlg.preset.findText("Gmail"))
+    assert dlg.host.text() == "imap.gmail.com" and dlg.port.value() == 993
+    dlg.preset.setCurrentIndex(dlg.preset.findText("Infomaniak"))
+    assert dlg.host.text() == "mail.infomaniak.com" and dlg.port.value() == 993
+
+    # un serveur saisi à la main n'est pas écrasé par le domaine de l'adresse
+    dlg.preset.setCurrentIndex(dlg.preset.findText("Autre serveur"))
+    dlg.host.setText("imap.exemple.fr")
+    dlg.port.setValue(143)
+    dlg.user.setText("bob@icloud.com")
+    assert dlg.host.text() == "imap.exemple.fr" and dlg.port.value() == 143
+
+    # enregistrement : le serveur et le port affichés sont bien ceux stockés
+    dlg.save()
+    saved = accounts.get_account(storage.db_load(), dlg.editing)
+    assert saved["host"] == "imap.exemple.fr" and saved["port"] == 143
+    dlg.close()
+
+
 def test_toast_and_page_fade(ui_app):
     db = storage.db_load()
     add_account(db)
