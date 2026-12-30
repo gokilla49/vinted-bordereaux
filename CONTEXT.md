@@ -36,12 +36,12 @@
 | Page Ventes & bénéfices | `vinted/ui/sales_page.py` | KPI, période/granularité (FlowLayout), tableau éditable (cases coût/date dessinées par `_FieldDelegate`, visibles même sur une ligne sélectionnée, clic simple pour éditer), filtres, « À savoir », export CSV ; responsive : KPI 5/3/2 colonnes, graphiques et insights 2→1 colonne, colonnes secondaires masquées < 780 px |
 | Graphiques natifs | `vinted/ui/charts.py` | `BarChart`, `LineChart`, `DonutChart` (QPainter) |
 | Vignettes photos | `vinted/ui/photos.py` | `PhotoCache` (réseau asynchrone + cache `data/photos/`), `Thumb`, `rounded_pixmap` ; le délégué de la liste et la page Ventes dessinent via le cache |
-| Dialogues | `vinted/ui/settings_dialog.py`, `tracking_dialog.py`, `toast.py` | réglages en cartes (boîte mail, suivi auto, synchro auto, **Impression des bordereaux** : imprimante + filigrane, maintenance) + liste des boîtes en cartes ; dialogue dimensionné à l'écran disponible à l'ouverture, 1 colonne < 860 px, formulaire qui ne déborde jamais horizontalement (rangées en FlowLayout, `WrapLongRows` en étroit) ; suivi d'un colis en cartes à icônes (« Copier », « Ouvrir + marquer envoyé ») ; toast flottant de confirmation |
+| Dialogues | `vinted/ui/settings_dialog.py`, `tracking_dialog.py`, `toast.py` | réglages en cartes (boîte mail, suivi auto, synchro auto, **Impression des bordereaux** : imprimante + filigrane, **Compte Vinted**, maintenance) + liste des boîtes en cartes-widgets `_AccountRow`/`_AccountList` (nom et état **repliés sur plusieurs lignes**, hauteur recalculée à chaque largeur, jamais tronqués) ; dialogue 400 × 360 mini, dimensionné à l'écran, 1 colonne < 860 px, marges réduites et liste à hauteur proportionnelle en étroit, formulaire jamais débordant (FlowLayout, `WrapLongRows`), titres et cases à cocher `_CheckRow` qui reviennent à la ligne, bouton **Fermer** toujours visible sous la zone défilante ; préréglages fournisseur `(serveur, port)` : `_apply_preset` règle serveur ET port, `_show_preset_for_host` affiche le fournisseur réel du compte édité, `PROVIDERS_BY_DOMAIN` choisit le fournisseur d'après l'adresse (nouvelle boîte seulement, jamais un serveur saisi à la main), aide iCloud ajoutée ; suivi d'un colis en cartes à icônes (« Copier », « Ouvrir + marquer envoyé ») ; toast flottant de confirmation |
 | Aperçu avant impression | `vinted/ui/print_preview.py` | `PrintPreviewDialog(pages, printer_name, message, parent)` : **responsive** — `_fit_to_screen` (taille écran), `_apply_responsive` : ≥ 720 px vignettes à gauche (154 px) + grand aperçu à droite, < 720 px vignettes en bande horizontale au-dessus (`QBoxLayout` basculé) ; **vignettes 2×** (icônes 84 × 126, `devicePixelRatio 2`), hauteur de case calculée avec `fontMetrics` (libellé « Page n » jamais coupé), grand aperçu recalculé sur `resizeEvent` **et** `eventFilter` de la zone d'aperçu (DPR respecté, jamais tronqué) ; légende « Page n / N », imprimante (ou avertissement ambre), boutons **Annuler** / **Imprimer** (désactivé sans page ou sans imprimante ; Entrée = Imprimer, Échap = annuler) ; aucun envoi avant acceptation |
 | Synchro IMAP, actions | `vinted/ui/sync.py`, `actions.py` | `sync_all`, marquer envoyé, suivi, suppression, fusion PDF, `_label_print_jobs` (bordereaux → couples PDF + article, compte des ignorés), `preview_labels` (mêmes transformations que l'impression, **rendu 300 dpi** `PREVIEW_DPI` → liste de `QImage`), `print_labels` (→ `printing.print_labels`), import `.eml`, relance |
 | Thème | `vinted/ui/theme.py` | palette v2 « Vinted affirmé » (fond `#eef5f5`, carte `#ffffff`, encre `#0e2226`, gris `#42565a`, teal `#007782`, aqua `#00bfae`, ambre `#ffb000`, sidebar `#006b75`/`#00808c`, palette graphiques ardoise/teal), thème sombre équivalent, police de base 11 pt, QSS v2 (cartes radius 14, boutons dégradés, sidebar, `accountList`, `events`), icônes dessinées `icon`/`icon_pixmap`, `add_shadow` |
 | Empaquetage | `packaging/` | `BordereauxVentes.spec`, `installer.iss` (3.9), `build.ps1` |
-| Tests versionnés + CI | `tests/`, `.github/workflows/tests.yml` | pytest : `test_data.py`, `test_secrets.py`, `test_autosync.py`, `test_updates.py`, `test_printing.py` (sélection d'imprimante, rendu 10 × 15 cm, filigrane **jamais sur l'encre** et omis sans place, rendu haute définition, sortie PDF, action, détection du cadre d'étiquette, aperçu), `test_ui.py` (Qt offscreen, dont bouton Imprimer avec aperçu, dialogue d'aperçu **réactif large/étroit**, carte Réglages), `test_smoke.py` (lancement réel) ; `conftest.py` isole `VINTED_DATA`/QSettings ; CI `windows-latest` sur push/PR |
+| Tests versionnés + CI | `tests/`, `.github/workflows/tests.yml` | pytest : `test_data.py`, `test_secrets.py`, `test_autosync.py`, `test_updates.py`, `test_printing.py` (sélection d'imprimante, rendu 10 × 15 cm, filigrane **jamais sur l'encre** et omis sans place, rendu haute définition, sortie PDF, action, détection du cadre d'étiquette, aperçu), `test_ui.py` (Qt offscreen, dont bouton Imprimer avec aperçu, dialogue d'aperçu **réactif large/étroit**, carte Réglages, **fournisseur/port iCloud** et texte replié non tronqué jusqu'à 400 × 400), `test_sync.py` (réponses IMAP `[None]` d'iCloud, fetch sans corps), `test_smoke.py` (lancement réel) ; `conftest.py` isole `VINTED_DATA`/QSettings ; CI `windows-latest` sur push/PR |
 | Ressources | `static/` | `icon.ico`, `icon.png` uniquement |
 
 ## 3. Fonctionnement (l'essentiel)
@@ -171,6 +171,28 @@ powershell -NoProfile -File packaging\build.ps1
   `VINTED_NO_UPDATE_CHECK=1` (tests).
 
 ## 6. État
+- **Correctifs du 30/12/2026 (avant la v3.9.1)** : trois commits sur `main`, poussés et CI verte :
+  - `1493f77` **synchro IMAP** : `UID SEARCH` peut répondre `(OK, [None])` (iCloud, aucun mail
+    correspondant) ; `sync._search_uids()` traite `None`/vide comme une liste vide, les entrées
+    `fetch` sans corps sont ignorées sans erreur. Fini `'NoneType' object has no attribute 'split'` ;
+    la boîte est marquée synchronisée et l'erreur effacée. Vérifié sur le compte iCloud réel
+    (lecture seule : `SEARCH OK`, brut `None`) et par `sync_all` sur une **copie** de ses données
+    (deux boîtes lues, 0 erreur, API Vinted non appelée). `tests/test_sync.py` (2 tests).
+  - `d718bff` **Réglages fournisseur/port** : `PRESETS` porte `(nom, serveur, port)` ; changer de
+    fournisseur règle le serveur ET le port ; éditer une boîte affiche son vrai fournisseur
+    (iCloud pour `imap.mail.me.com`, « Autre serveur » pour un hôte inconnu, au lieu d'Infomaniak) ;
+    en création, taper une adresse connue (`icloud.com`, `me.com`, `mac.com`, `gmail.com`,
+    `outlook/hotmail/live`, `yahoo`, `free.fr`, `orange/wanadoo`, `infomaniak/ik.me`) choisit
+    fournisseur + serveur + port sans écraser un serveur saisi à la main ; aide iCloud (mot de
+    passe d'application, port 993) ; `test_settings_dialog_provider_preset_and_port`.
+  - `63ae172` **Réglages responsives** : cartes de boîtes en widgets repliés (`_AccountRow`,
+    `_AccountList` recalcule la hauteur des cartes à chaque largeur ; l'erreur iCloud complète est
+    lisible), cases à cocher `_CheckRow` et titres/section à retour à la ligne, marges réduites en
+    étroit, liste à hauteur proportionnelle (24 %, 96–170 px), taille mini 400 × 360, bouton
+    **Fermer** sorti de la zone défilante (toujours visible). Test responsive étendu : large 980,
+    700 × 760, 600 × 620, **400 × 400**, texte complet (hauteur `heightForWidth`), « Fermer » visible.
+  - **84 tests verts** ; CI verte : runs `52757100216` (`1493f77`), `52757311353` (`d718bff`),
+    `52757796752` (`63ae172`). Captures de contrôle large/étroit hors dépôt (`apercus-settings-reel/`).
 - **v3.9 (28/12/2026, release publiée)** : **API Vinted en lecture seule** — nouvelle carte
   **Réglages → Compte Vinted** : colle le jeton `access_token_web` (récupéré dans le navigateur),
   se connecte à `GET /api/v2/users/current` et affiche le profil (pseudo, note, avis, abonnés,

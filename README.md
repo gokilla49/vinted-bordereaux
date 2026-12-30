@@ -113,8 +113,13 @@ et Inno Setup 7. Le script utilise automatiquement `.venv\Scripts\python.exe` s'
 
 1. Clique sur **Réglages** dans l'en-tête.
 2. Choisis ton fournisseur (Infomaniak par défaut), saisis ton adresse complète et ton mot de passe.
+   Chaque fournisseur (Infomaniak, Gmail, Outlook/Hotmail, Yahoo, **iCloud**, Free, Orange) règle
+   ensemble le serveur IMAP **et son port** (993 en SSL) ; en saisissant une adresse connue
+   (par exemple `@icloud.com`), le fournisseur et le serveur sont choisis automatiquement.
    Pour Infomaniak, génère un **mot de passe d'application** dans le Manager (Service Mail).
    Guide : https://www.infomaniak.com/fr/support/faq/2427/synchroniser-ses-mails-sur-tous-ses-appareils
+   Pour iCloud, utilise un **mot de passe d'application** (compte Apple → Connexion et sécurité →
+   Mots de passe des apps) ; serveur `imap.mail.me.com`, port 993.
 3. Clique sur **Tester la connexion** : l'appli vérifie le serveur et te propose la liste de tes dossiers.
 4. Choisis le dossier (INBOX par défaut), puis **Enregistrer**.
 5. Recommence pour chaque compte Vinted : **plusieurs boîtes coexistent** dans la même liste.
@@ -136,6 +141,8 @@ historiques de `data/settings.json` deviennent automatiquement la première boî
 
 Pour Gmail, il faut activer l'IMAP et utiliser un **mot de passe d'application** (validation en deux étapes).
 Microsoft (Outlook/Hotmail) bloque souvent les mots de passe simples : la connexion peut échouer.
+Pour iCloud, le mot de passe d'application est obligatoire ; l'application affiche désormais le
+fournisseur réellement enregistré (iCloud pour `imap.mail.me.com`) et le port attribué avec le serveur.
 
 ## Redémarrer l'appli depuis l'interface
 
