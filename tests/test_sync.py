@@ -1,0 +1,78 @@
+"""Synchronisation IMAP : réponses inhabituelles (iCloud) et état des boîtes."""
+from vinted import accounts, storage
+from vinted.ui import sync as sync_mod
+
+
+def _account():
+    db = storage.db_load()
+    accounts.upsert_account(db, {"label": "iCloud", "host": "imap.mail.me.com", "port": 993,
+                                 "user": "alice@icloud.com", "password": "secret",
+                                 "folder": "INBOX", "days": 90, "active": True})
+    storage.db_save(db)
+    return accounts.list_accounts(db)[0]["id"]
+
+
+class _EmptyIMAP:
+    """Réponse iCloud réelle quand aucun mail ne correspond : (OK, [None])."""
+
+    def __init__(self):
+        self.fetch_calls = []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def login(self, *args):
+        return "OK", [b""]
+
+    def select(self, *args, **kwargs):
+        return "OK", [b"1"]
+
+    def uid(self, cmd, *args):
+        if cmd == "search":
+            return "OK", [None]
+        self.fetch_calls.append(cmd)
+        return "OK", [None]
+
+
+def test_search_uids_tolerates_none_and_empty(monkeypatch):
+    assert sync_mod._search_uids([None]) == []
+    assert sync_mod._search_uids(None) == []
+    assert sync_mod._search_uids([b""]) == []
+    assert sync_mod._search_uids([b"12 34"]) == [b"12", b"34"]
+    assert sync_mod._search_uids(["7 8"]) == [b"7", b"8"]
+
+    _account()
+    fake = _EmptyIMAP()
+    monkeypatch.setattr(sync_mod, "imap_connect", lambda cfg, **k: fake)
+    res = sync_mod.sync_all(with_tracking=False)
+    assert res["ok"] is True
+    assert res["labels"] == 0 and res["sales"] == 0
+    assert "NoneType" not in res["message"]
+    assert not [r for r in res["accounts"].values() if r.get("error")]
+    assert not fake.fetch_calls
+    acc = accounts.list_accounts(storage.db_load())[0]
+    assert not acc.get("last_error")
+    assert acc.get("last_sync")
+
+
+def test_sync_all_ignores_fetch_entries_without_body(monkeypatch):
+    aid = _account()
+
+    class FakeIMAP(_EmptyIMAP):
+        def uid(self, cmd, *args):
+            if cmd == "search":
+                return "OK", [b"5 6"]
+            if args[0] == b"5":
+                return "OK", [None]
+            return "OK", [(b"6 (BODY[]", None), (b"6 (BODY[] {5}", b"From: x")]
+
+    monkeypatch.setattr(sync_mod, "imap_connect", lambda cfg, **k: FakeIMAP())
+    res = sync_mod.sync_all(with_tracking=False)
+    # l'UID sans corps est ignoré (il sera retenté plus tard), l'autre est marqué vu
+    assert res["ok"] is True
+    assert not [r for r in res["accounts"].values() if r.get("error")]
+    acc = accounts.get_account(storage.db_load(), aid)
+    assert acc["seen_uids"] == ["6"]

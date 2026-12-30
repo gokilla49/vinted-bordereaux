@@ -15,6 +15,20 @@ from vinted.sales import ingest
 from vinted.storage import db_load, db_save
 
 
+def _search_uids(data):
+    """UIDs d'une réponse UID SEARCH.
+
+    Certains serveurs (iCloud) renvoient ``[None]`` quand aucun mail ne correspond :
+    on traite cela comme une liste vide au lieu de planter sur ``None.split()``.
+    """
+    raw = data[0] if data else b""
+    if isinstance(raw, (bytes, bytearray)):
+        return bytes(raw).split()
+    if isinstance(raw, str):
+        return raw.encode("ascii", "ignore").split()
+    return []
+
+
 def sync_all(days=None, with_tracking=True):
     """Synchronise toutes les boîtes actives. Renvoie un résumé lisible + les compteurs."""
     db = db_load()
@@ -48,14 +62,22 @@ def sync_all(days=None, with_tracking=True):
                 crit = (f'(FROM "vinted" SINCE {since} (OR SUBJECT "Bordereau" '
                         f'(OR SUBJECT "vendu" SUBJECT "transaction")))')
                 typ, data = M.uid("search", None, crit)
-                for uid in (data[0] if data else b"").split():
+                for uid in _search_uids(data):
                     u = uid.decode()
                     if u in seen:
                         continue
                     typ, md = M.uid("fetch", uid, "(BODY.PEEK[])")
-                    if typ != "OK" or not md or not md[0]:
+                    if typ != "OK" or not md:
                         continue
-                    msg = email.message_from_bytes(md[0][1], policy=policy.default)
+                    raw_msg = None
+                    for item in md:
+                        if isinstance(item, tuple) and len(item) >= 2 \
+                                and isinstance(item[1], (bytes, bytearray)):
+                            raw_msg = bytes(item[1])
+                            break
+                    if raw_msg is None:
+                        continue
+                    msg = email.message_from_bytes(raw_msg, policy=policy.default)
                     nl, ns, nc, _ = ingest(msg, db, aid)
                     n_lab, n_sale, n_done = n_lab + nl, n_sale + ns, n_done + nc
                     seen.add(u)
