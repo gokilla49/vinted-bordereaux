@@ -13,7 +13,7 @@ Elle se connecte à ta boîte mail (IMAP, lecture seule), aux pages publiques de
 
 ## Installer l'application (Windows 10 22H2 / 11)
 
-1. Double-clique sur **`BordereauxVentes-Setup-3.9.1.exe`**.
+1. Double-clique sur **`BordereauxVentes-Setup-4.0.0.exe`**.
 2. Suis l'assistant (aucun droit administrateur demandé, installation pour ton compte).
    Tu peux cocher « raccourci sur le Bureau » et « démarrer avec Windows ».
 3. Lance **Bordereaux & Ventes** depuis le raccourci : la fenêtre s'ouvre, comme n'importe
@@ -61,6 +61,12 @@ port 993, avec un mot de passe d'application Apple). Les Réglages sont plus res
 de boîtes dont le nom et l'état (erreur comprise) reviennent à la ligne sans être tronqués, titres
 et cases à cocher sur plusieurs lignes, bouton **Fermer** toujours visible, dialogue utilisable
 jusqu'à 400 × 400.
+
+La **v4.0.0** rétablit la synchronisation des mails : la recherche IMAP ne combine plus `SUBJECT`
+et `SINCE` (iCloud renvoyait zéro résultat alors que les mails existaient) et reconnaît le
+bordereau au sujet **« shipping label »** (anglais) ou au nom de son PDF `Bordereau-Vinted-….pdf`.
+Si le dossier de données est inaccessible au démarrage (partage réseau pas monté…), l'application
+bascule sur un dossier local (`%LOCALAPPDATA%\Bordereaux & Ventes\data`) au lieu de s'arrêter.
 
 **Thème** : l'interface suit le thème clair/sombre de Windows — palette Vinted v2 (fond teinté
 `#eef5f5`, teal `#007782` / aqua `#00bfae`, ambre `#ffb000` en clair ; anthracite et teal clair en
@@ -113,7 +119,7 @@ powershell -NoProfile -File packaging\build.ps1
 ```
 
 - `dist\BordereauxVentes\BordereauxVentes.exe` : le programme (mode « dossier », démarrage rapide).
-- `packaging\Output\BordereauxVentes-Setup-3.9.1.exe` : l'installeur à distribuer.
+- `packaging\Output\BordereauxVentes-Setup-4.0.0.exe` : l'installeur à distribuer.
 
 Prérequis sur la machine de compilation : `pip install -r requirements.txt` (inclut PyInstaller)
 et Inno Setup 7. Le script utilise automatiquement `.venv\Scripts\python.exe` s'il existe.

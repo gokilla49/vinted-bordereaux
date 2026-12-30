@@ -15,7 +15,7 @@
 ## 2. Carte du code (où toucher pour…)
 | Besoin | Fichier | Contenu |
 |---|---|---|
-| Point d'entrée, version | `app.py` (~30 l.) | `APP_VERSION = "3.9.1"` (défini dans `vinted/__init__.py`), lance `vinted.ui.main_window.run()` |
+| Point d'entrée, version | `app.py` (~30 l.) | `APP_VERSION = "4.0.0"` (défini dans `vinted/__init__.py`), lance `vinted.ui.main_window.run()` |
 | Routes → non : plus de serveur web | — | l'application est 100 % native PySide6 depuis la v3.1 |
 | Lire un mail, un PDF, un prix, une échéance | `vinted/parsing.py` | fonctions pures, sans état |
 | Données d'affichage | `vinted/services.py` | `label_rows` (photo), `sale_rows` (statut, `ship_hours`, `label_id`), `sales_csv`, `parse_amount`, `STATUS_FR` |
@@ -40,7 +40,7 @@
 | Aperçu avant impression | `vinted/ui/print_preview.py` | `PrintPreviewDialog(pages, printer_name, message, parent)` : **responsive** — `_fit_to_screen` (taille écran), `_apply_responsive` : ≥ 720 px vignettes à gauche (154 px) + grand aperçu à droite, < 720 px vignettes en bande horizontale au-dessus (`QBoxLayout` basculé) ; **vignettes 2×** (icônes 84 × 126, `devicePixelRatio 2`), hauteur de case calculée avec `fontMetrics` (libellé « Page n » jamais coupé), grand aperçu recalculé sur `resizeEvent` **et** `eventFilter` de la zone d'aperçu (DPR respecté, jamais tronqué) ; légende « Page n / N », imprimante (ou avertissement ambre), boutons **Annuler** / **Imprimer** (désactivé sans page ou sans imprimante ; Entrée = Imprimer, Échap = annuler) ; aucun envoi avant acceptation |
 | Synchro IMAP, actions | `vinted/ui/sync.py`, `actions.py` | `sync_all`, marquer envoyé, suivi, suppression, fusion PDF, `_label_print_jobs` (bordereaux → couples PDF + article, compte des ignorés), `preview_labels` (mêmes transformations que l'impression, **rendu 300 dpi** `PREVIEW_DPI` → liste de `QImage`), `print_labels` (→ `printing.print_labels`), import `.eml`, relance |
 | Thème | `vinted/ui/theme.py` | palette v2 « Vinted affirmé » (fond `#eef5f5`, carte `#ffffff`, encre `#0e2226`, gris `#42565a`, teal `#007782`, aqua `#00bfae`, ambre `#ffb000`, sidebar `#006b75`/`#00808c`, palette graphiques ardoise/teal), thème sombre équivalent, police de base 11 pt, QSS v2 (cartes radius 14, boutons dégradés, sidebar, `accountList`, `events`), icônes dessinées `icon`/`icon_pixmap`, `add_shadow` |
-| Empaquetage | `packaging/` | `BordereauxVentes.spec`, `installer.iss` (3.9.1), `build.ps1` |
+| Empaquetage | `packaging/` | `BordereauxVentes.spec`, `installer.iss` (4.0.0), `build.ps1` |
 | Tests versionnés + CI | `tests/`, `.github/workflows/tests.yml` | pytest : `test_data.py`, `test_secrets.py`, `test_autosync.py`, `test_updates.py`, `test_printing.py` (sélection d'imprimante, rendu 10 × 15 cm, filigrane **jamais sur l'encre** et omis sans place, rendu haute définition, sortie PDF, action, détection du cadre d'étiquette, aperçu), `test_ui.py` (Qt offscreen, dont bouton Imprimer avec aperçu, dialogue d'aperçu **réactif large/étroit**, carte Réglages, **fournisseur/port iCloud** et texte replié non tronqué jusqu'à 400 × 400), `test_sync.py` (réponses IMAP `[None]` d'iCloud, fetch sans corps), `test_smoke.py` (lancement réel) ; `conftest.py` isole `VINTED_DATA`/QSettings ; CI `windows-latest` sur push/PR |
 | Ressources | `static/` | `icon.ico`, `icon.png` uniquement |
 
@@ -143,7 +143,7 @@ $env:VINTED_SMOKE_SECONDS="8"; $env:VINTED_NO_TRAY="1"; .\.venv\Scripts\python.e
 powershell -NoProfile -File packaging\build.ps1
 ```
 - Programme : `dist\BordereauxVentes\BordereauxVentes.exe`
-- Installeur : `packaging\Output\BordereauxVentes-Setup-3.9.1.exe` (par utilisateur, sans admin)
+- Installeur : `packaging\Output\BordereauxVentes-Setup-4.0.0.exe` (par utilisateur, sans admin)
 - Dépendances : `pypdf`, `pypdfium2` (rendu des PDF pour l'impression), `PySide6-Essentials`
   (dont QtPrintSupport), `pyinstaller`, `curl_cffi` (empreinte TLS navigateur pour l'API Vinted,
   collectée par `collect_all("curl_cffi")` dans le spec ; voir `requirements.txt`) ;
@@ -171,21 +171,26 @@ powershell -NoProfile -File packaging\build.ps1
   `VINTED_NO_UPDATE_CHECK=1` (tests).
 
 ## 6. État
-- **Correctif synchro mail (31/12/2026, commit `d9c9bfa`, non publié)** : deux causes empêchaient
-  l'import des mails. (1) **iCloud** : la recherche IMAP qui combine `SUBJECT` et `SINCE` —
-  `(FROM "vinted" SINCE … (OR SUBJECT …))` — renvoie zéro résultat (`[None]`) sur iCloud alors que
-  les mails existent (0 mail importé, `seen_uids` jamais rempli). La recherche
-  (`search_criteria()` dans `vinted/ui/sync.py`) n'utilise plus `SINCE` ; la fenêtre `days` est
-  appliquée côté client sur la date du mail (`_mail_datetime`). (2) **bordereau « shipping
-  label »** : Vinted envoie désormais le bordereau avec ce sujet (anglais) et un PDF
-  `Bordereau-Vinted-….pdf` ; `parse_label` n'exige plus « bordereau » + « vinted » dans le sujet :
-  il reconnaît un bordereau par le sujet (« bordereau », « shipping label ») **ou** par le nom du
-  PDF joint (le PDF reste obligatoire, les mails « transaction finalisée »/« transfert » n'en ont
-  pas). « shipping label » ajouté au critère de recherche. **91 tests verts** (7 nouveaux :
-  bordereau « shipping label » reconnu par sujet et par nom de PDF, rejet des PDF non-bordereau
-  et des mails sans PDF, critère sans `SINCE`, fenêtre de date côté client), CI verte
-  (run `52859591544`). Vérifié en réel : boîte iCloud 0 → 53 mails trouvés, bordereau
-  « shipping label » reconnu.
+- **v4.0.0 (31/12/2026, release publiée)** : release « Latest »
+  https://github.com/gokilla49/vinted-bordereaux/releases/tag/v4.0.0 — asset
+  `BordereauxVentes-Setup-4.0.0.exe` (66 630 299 octets, SHA-256
+  `DE237DA5F4A5009BE037DFBE4F330B399F171C49CAAD206831DF420DC0FE6164`), tag `v4.0.0` sur le commit
+  `e61b043`. Contenu : synchronisation des mails rétablie et robustesse du démarrage.
+  **Synchro rétablie** : (1) **iCloud** — la recherche IMAP qui combine `SUBJECT` et `SINCE`
+  renvoyait zéro résultat (`[None]`) sur iCloud alors que les mails existaient (0 mail importé,
+  `seen_uids` jamais rempli) ; la recherche (`search_criteria()` dans `vinted/ui/sync.py`)
+  n'utilise plus `SINCE`, la fenêtre `days` est appliquée côté client sur la date du mail
+  (`_mail_datetime`). (2) **bordereau « shipping label »** — Vinted envoie désormais le bordereau
+  avec ce sujet (anglais) et un PDF `Bordereau-Vinted-….pdf` ; `parse_label` le reconnaît par le
+  sujet (« bordereau », « shipping label ») **ou** par le nom du PDF joint (le PDF reste
+  obligatoire, les mails « transaction finalisée »/« transfert » n'en ont pas). **Robustesse
+  démarrage** : `storage.py` bascule sur un dossier local (`%LOCALAPPDATA%\Bordereaux &
+  Ventes\data`) si le dossier de données est inaccessible (partage réseau pas monté, emplacement
+  en lecture seule…) au lieu de s'arrêter sur une `PermissionError`. **93 tests verts**
+  (9 nouveaux), CI verte (runs `52859591544`, `52859866713`, `52860767989`, `52861746765`).
+  Vérifié en réel : boîte iCloud 0 → 53 mails trouvés, bordereau « shipping label » reconnu,
+  bascule de secours testée en bout en bout. Build PyInstaller + Inno Setup 7 OK, absence de
+  `data/` dans `dist` vérifiée, `--version` → 4.0.0.
 - **v3.9.1 (30/12/2026, release publiée)** : release « Latest »
   https://github.com/gokilla49/vinted-bordereaux/releases/tag/v3.9.1 — asset
   `BordereauxVentes-Setup-3.9.1.exe` (66 617 960 octets, SHA-256
