@@ -80,8 +80,10 @@ def sale_label_links(db):
     Pour un même article vendu plusieurs fois, le montant du mail « La transaction est
     finalisée » sert d'indice : le bordereau est relié en priorité à la vente du même prix
     parmi celles antérieures au bordereau (si elle est unique ou la plus ancienne de ce prix).
-    Sans cet indice (pas de finalisation, montant absent), on garde la règle historique :
-    la plus ancienne vente encore sans bordereau.
+    Sans cet indice (pas de finalisation, montant absent), on rattache le bordereau à la
+    vente antérieure la plus proche dans le temps : Vinted envoie le bordereau juste après la
+    vente, et cette règle résiste aux pauses (une nouvelle vente après une longue interruption
+    se rattache à sa propre vente, pas à une vieille vente orpheline).
     """
     completed = db.get("completed") or {}
     gs, gl, links = {}, {}, {}
@@ -108,7 +110,7 @@ def sale_label_links(db):
                 if same_price:
                     cand = same_price[0]
             if cand is None:
-                cand = eligible[0]  # la plus ancienne vente encore sans bordereau
+                cand = eligible[-1]  # la vente antérieure la plus proche dans le temps
             free.remove(cand)
             links[cand["id"]] = l
     return links

@@ -102,19 +102,19 @@ def test_sale_label_links_amount_then_chronology():
                           "mail_date": rfc(base + timedelta(days=3))}
     db["labels"]["l2"] = {"id": "l2", "account": "default", "group": "pull", "transaction": "t2",
                           "mail_date": rfc(base + timedelta(days=4))}
-    # sans finalisation : la plus ancienne vente libre reçoit le premier bordereau
-    links = sales.sale_label_links(db)
-    assert {k: v["id"] for k, v in links.items()} == {"s1": "l1", "s2": "l2"}
-    # le montant de la transaction finalisée départage les ventes d'un même article
-    db["completed"]["t1"] = {"amount": 30.0}
-    db["completed"]["t2"] = {"amount": 10.0}
+    # sans finalisation : le bordereau se rattache à la vente antérieure la plus proche
     links = sales.sale_label_links(db)
     assert {k: v["id"] for k, v in links.items()} == {"s2": "l1", "s1": "l2"}
-    # montant sans correspondance : retour à l'ordre chronologique
+    # le montant de la transaction finalisée départage les ventes d'un même article
+    db["completed"]["t1"] = {"amount": 10.0}
+    db["completed"]["t2"] = {"amount": 30.0}
+    links = sales.sale_label_links(db)
+    assert {k: v["id"] for k, v in links.items()} == {"s1": "l1", "s2": "l2"}
+    # montant sans correspondance : retour au rattachement par proximité
     db["completed"]["t1"] = {"amount": 99.0}
     db["completed"]["t2"] = {"amount": 99.0}
     links = sales.sale_label_links(db)
-    assert {k: v["id"] for k, v in links.items()} == {"s1": "l1", "s2": "l2"}
+    assert {k: v["id"] for k, v in links.items()} == {"s2": "l1", "s1": "l2"}
     # une autre boîte n'est jamais rapprochée
     other = {"sales": {"s9": {"id": "s9", "account": "autre", "group": "pull", "price": 10.0,
                               "sold_at": base.isoformat()}},
@@ -122,6 +122,24 @@ def test_sale_label_links_amount_then_chronology():
                                "transaction": "t9", "mail_date": rfc(base + timedelta(days=1))}},
              "completed": {}}
     assert sales.sale_label_links(other) == {}
+
+
+def test_sale_label_links_prefers_closest_sale_across_gap():
+    # 3 ventes, 2 bordereaux, avec une longue pause : le bordereau récent se rattache à sa
+    # propre vente (la plus proche), pas à une vieille vente orpheline.
+    base = datetime(2026, 12, 1, 10, 0)
+    db = {"sales": {}, "labels": {}, "completed": {}}
+    for sid, days in (("old1", 1), ("old2", 2), ("new", 30)):
+        db["sales"][sid] = {"id": sid, "account": "default", "group": "pull", "price": 10.0,
+                            "sold_at": (base + timedelta(days=days)).isoformat()}
+    db["labels"]["l_old"] = {"id": "l_old", "account": "default", "group": "pull",
+                             "transaction": "t_old", "mail_date": rfc(base + timedelta(days=2, hours=1))}
+    db["labels"]["l_new"] = {"id": "l_new", "account": "default", "group": "pull",
+                             "transaction": "t_new", "mail_date": rfc(base + timedelta(days=30, hours=1))}
+    links = sales.sale_label_links(db)
+    assert links["new"]["id"] == "l_new"
+    assert links["old2"]["id"] == "l_old"
+    assert "old1" not in links  # vente orpheline (bordereau jamais importé)
 
 
 def test_label_categories_and_sale_statuses():
