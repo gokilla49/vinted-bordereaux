@@ -13,7 +13,7 @@ Elle se connecte à ta boîte mail (IMAP, lecture seule), aux pages publiques de
 
 ## Installer l'application (Windows 10 22H2 / 11)
 
-1. Double-clique sur **`BordereauxVentes-Setup-3.9.exe`**.
+1. Double-clique sur **`BordereauxVentes-Setup-3.9.1.exe`**.
 2. Suis l'assistant (aucun droit administrateur demandé, installation pour ton compte).
    Tu peux cocher « raccourci sur le Bureau » et « démarrer avec Windows ».
 3. Lance **Bordereaux & Ventes** depuis le raccourci : la fenêtre s'ouvre, comme n'importe
@@ -52,6 +52,15 @@ chiffré DPAPI) et la **demande automatique du bordereau d'envoi** à Vinted qua
 e-mail détecte une nouvelle vente — Vinted envoie ensuite le bordereau par e-mail, que
 l'appli importe comme d'habitude. Aucune recherche d'articles ni scraping ; requêtes
 espacées, pause automatique après blocage.
+
+La **v3.9.1** corrige la synchronisation iCloud (une réponse vide du serveur IMAP provoquait
+l'erreur « 'NoneType' object has no attribute 'split' » : elle est désormais traitée comme une
+recherche sans résultat), affiche le **vrai fournisseur** d'une boîte dans les Réglages et
+attribue **serveur et port ensemble** au fournisseur choisi (iCloud : `imap.mail.me.com`,
+port 993, avec un mot de passe d'application Apple). Les Réglages sont plus responsives : cartes
+de boîtes dont le nom et l'état (erreur comprise) reviennent à la ligne sans être tronqués, titres
+et cases à cocher sur plusieurs lignes, bouton **Fermer** toujours visible, dialogue utilisable
+jusqu'à 400 × 400.
 
 **Thème** : l'interface suit le thème clair/sombre de Windows — palette Vinted v2 (fond teinté
 `#eef5f5`, teal `#007782` / aqua `#00bfae`, ambre `#ffb000` en clair ; anthracite et teal clair en
@@ -104,7 +113,7 @@ powershell -NoProfile -File packaging\build.ps1
 ```
 
 - `dist\BordereauxVentes\BordereauxVentes.exe` : le programme (mode « dossier », démarrage rapide).
-- `packaging\Output\BordereauxVentes-Setup-3.9.exe` : l'installeur à distribuer.
+- `packaging\Output\BordereauxVentes-Setup-3.9.1.exe` : l'installeur à distribuer.
 
 Prérequis sur la machine de compilation : `pip install -r requirements.txt` (inclut PyInstaller)
 et Inno Setup 7. Le script utilise automatiquement `.venv\Scripts\python.exe` s'il existe.

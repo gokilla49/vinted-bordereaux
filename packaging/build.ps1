@@ -7,7 +7,7 @@
 #
 # Sorties :
 #   dist\BordereauxVentes\BordereauxVentes.exe        (programme)
-#   packaging\Output\BordereauxVentes-Setup-3.9.exe   (installeur)
+#   packaging\Output\BordereauxVentes-Setup-3.9.1.exe (installeur)
 param(
     [string]$Python = "python",
     [string]$Iscc = "$env:LOCALAPPDATA\Programs\Inno Setup 7\ISCC.exe"

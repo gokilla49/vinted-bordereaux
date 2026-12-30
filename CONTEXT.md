@@ -15,7 +15,7 @@
 ## 2. Carte du code (où toucher pour…)
 | Besoin | Fichier | Contenu |
 |---|---|---|
-| Point d'entrée, version | `app.py` (~30 l.) | `APP_VERSION = "3.9"` (défini dans `vinted/__init__.py`), lance `vinted.ui.main_window.run()` |
+| Point d'entrée, version | `app.py` (~30 l.) | `APP_VERSION = "3.9.1"` (défini dans `vinted/__init__.py`), lance `vinted.ui.main_window.run()` |
 | Routes → non : plus de serveur web | — | l'application est 100 % native PySide6 depuis la v3.1 |
 | Lire un mail, un PDF, un prix, une échéance | `vinted/parsing.py` | fonctions pures, sans état |
 | Données d'affichage | `vinted/services.py` | `label_rows` (photo), `sale_rows` (statut, `ship_hours`, `label_id`), `sales_csv`, `parse_amount`, `STATUS_FR` |
@@ -40,7 +40,7 @@
 | Aperçu avant impression | `vinted/ui/print_preview.py` | `PrintPreviewDialog(pages, printer_name, message, parent)` : **responsive** — `_fit_to_screen` (taille écran), `_apply_responsive` : ≥ 720 px vignettes à gauche (154 px) + grand aperçu à droite, < 720 px vignettes en bande horizontale au-dessus (`QBoxLayout` basculé) ; **vignettes 2×** (icônes 84 × 126, `devicePixelRatio 2`), hauteur de case calculée avec `fontMetrics` (libellé « Page n » jamais coupé), grand aperçu recalculé sur `resizeEvent` **et** `eventFilter` de la zone d'aperçu (DPR respecté, jamais tronqué) ; légende « Page n / N », imprimante (ou avertissement ambre), boutons **Annuler** / **Imprimer** (désactivé sans page ou sans imprimante ; Entrée = Imprimer, Échap = annuler) ; aucun envoi avant acceptation |
 | Synchro IMAP, actions | `vinted/ui/sync.py`, `actions.py` | `sync_all`, marquer envoyé, suivi, suppression, fusion PDF, `_label_print_jobs` (bordereaux → couples PDF + article, compte des ignorés), `preview_labels` (mêmes transformations que l'impression, **rendu 300 dpi** `PREVIEW_DPI` → liste de `QImage`), `print_labels` (→ `printing.print_labels`), import `.eml`, relance |
 | Thème | `vinted/ui/theme.py` | palette v2 « Vinted affirmé » (fond `#eef5f5`, carte `#ffffff`, encre `#0e2226`, gris `#42565a`, teal `#007782`, aqua `#00bfae`, ambre `#ffb000`, sidebar `#006b75`/`#00808c`, palette graphiques ardoise/teal), thème sombre équivalent, police de base 11 pt, QSS v2 (cartes radius 14, boutons dégradés, sidebar, `accountList`, `events`), icônes dessinées `icon`/`icon_pixmap`, `add_shadow` |
-| Empaquetage | `packaging/` | `BordereauxVentes.spec`, `installer.iss` (3.9), `build.ps1` |
+| Empaquetage | `packaging/` | `BordereauxVentes.spec`, `installer.iss` (3.9.1), `build.ps1` |
 | Tests versionnés + CI | `tests/`, `.github/workflows/tests.yml` | pytest : `test_data.py`, `test_secrets.py`, `test_autosync.py`, `test_updates.py`, `test_printing.py` (sélection d'imprimante, rendu 10 × 15 cm, filigrane **jamais sur l'encre** et omis sans place, rendu haute définition, sortie PDF, action, détection du cadre d'étiquette, aperçu), `test_ui.py` (Qt offscreen, dont bouton Imprimer avec aperçu, dialogue d'aperçu **réactif large/étroit**, carte Réglages, **fournisseur/port iCloud** et texte replié non tronqué jusqu'à 400 × 400), `test_sync.py` (réponses IMAP `[None]` d'iCloud, fetch sans corps), `test_smoke.py` (lancement réel) ; `conftest.py` isole `VINTED_DATA`/QSettings ; CI `windows-latest` sur push/PR |
 | Ressources | `static/` | `icon.ico`, `icon.png` uniquement |
 
@@ -143,7 +143,7 @@ $env:VINTED_SMOKE_SECONDS="8"; $env:VINTED_NO_TRAY="1"; .\.venv\Scripts\python.e
 powershell -NoProfile -File packaging\build.ps1
 ```
 - Programme : `dist\BordereauxVentes\BordereauxVentes.exe`
-- Installeur : `packaging\Output\BordereauxVentes-Setup-3.9.exe` (par utilisateur, sans admin)
+- Installeur : `packaging\Output\BordereauxVentes-Setup-3.9.1.exe` (par utilisateur, sans admin)
 - Dépendances : `pypdf`, `pypdfium2` (rendu des PDF pour l'impression), `PySide6-Essentials`
   (dont QtPrintSupport), `pyinstaller`, `curl_cffi` (empreinte TLS navigateur pour l'API Vinted,
   collectée par `collect_all("curl_cffi")` dans le spec ; voir `requirements.txt`) ;
