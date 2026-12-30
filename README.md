@@ -13,7 +13,7 @@ Elle se connecte à ta boîte mail (IMAP, lecture seule), aux pages publiques de
 
 ## Installer l'application (Windows 10 22H2 / 11)
 
-1. Double-clique sur **`BordereauxVentes-Setup-4.0.0.exe`**.
+1. Double-clique sur **`BordereauxVentes-Setup-4.0.1.exe`**.
 2. Suis l'assistant (aucun droit administrateur demandé, installation pour ton compte).
    Tu peux cocher « raccourci sur le Bureau » et « démarrer avec Windows ».
 3. Lance **Bordereaux & Ventes** depuis le raccourci : la fenêtre s'ouvre, comme n'importe
@@ -68,6 +68,10 @@ bordereau au sujet **« shipping label »** (anglais) ou au nom de son PDF `Bord
 Si le dossier de données est inaccessible au démarrage (partage réseau pas monté…), l'application
 bascule sur un dossier local (`%LOCALAPPDATA%\Bordereaux & Ventes\data`) au lieu de s'arrêter.
 
+La **v4.0.1** corrige le rapprochement vente ↔ bordereau : une vente qui survient après une
+pause se rattache désormais à son propre bordereau (le plus proche dans le temps) au lieu d'une
+vieille vente orpheline, ce qui pouvait la classer à tort en « Commandes annulées ».
+
 **Thème** : l'interface suit le thème clair/sombre de Windows — palette Vinted v2 (fond teinté
 `#eef5f5`, teal `#007782` / aqua `#00bfae`, ambre `#ffb000` en clair ; anthracite et teal clair en
 sombre). `VINTED_THEME=dark|light` permet de forcer.
@@ -119,7 +123,7 @@ powershell -NoProfile -File packaging\build.ps1
 ```
 
 - `dist\BordereauxVentes\BordereauxVentes.exe` : le programme (mode « dossier », démarrage rapide).
-- `packaging\Output\BordereauxVentes-Setup-4.0.0.exe` : l'installeur à distribuer.
+- `packaging\Output\BordereauxVentes-Setup-4.0.1.exe` : l'installeur à distribuer.
 
 Prérequis sur la machine de compilation : `pip install -r requirements.txt` (inclut PyInstaller)
 et Inno Setup 7. Le script utilise automatiquement `.venv\Scripts\python.exe` s'il existe.
