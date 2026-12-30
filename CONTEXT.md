@@ -171,6 +171,21 @@ powershell -NoProfile -File packaging\build.ps1
   `VINTED_NO_UPDATE_CHECK=1` (tests).
 
 ## 6. État
+- **Correctif synchro mail (31/12/2026, commit `d9c9bfa`, non publié)** : deux causes empêchaient
+  l'import des mails. (1) **iCloud** : la recherche IMAP qui combine `SUBJECT` et `SINCE` —
+  `(FROM "vinted" SINCE … (OR SUBJECT …))` — renvoie zéro résultat (`[None]`) sur iCloud alors que
+  les mails existent (0 mail importé, `seen_uids` jamais rempli). La recherche
+  (`search_criteria()` dans `vinted/ui/sync.py`) n'utilise plus `SINCE` ; la fenêtre `days` est
+  appliquée côté client sur la date du mail (`_mail_datetime`). (2) **bordereau « shipping
+  label »** : Vinted envoie désormais le bordereau avec ce sujet (anglais) et un PDF
+  `Bordereau-Vinted-….pdf` ; `parse_label` n'exige plus « bordereau » + « vinted » dans le sujet :
+  il reconnaît un bordereau par le sujet (« bordereau », « shipping label ») **ou** par le nom du
+  PDF joint (le PDF reste obligatoire, les mails « transaction finalisée »/« transfert » n'en ont
+  pas). « shipping label » ajouté au critère de recherche. **91 tests verts** (7 nouveaux :
+  bordereau « shipping label » reconnu par sujet et par nom de PDF, rejet des PDF non-bordereau
+  et des mails sans PDF, critère sans `SINCE`, fenêtre de date côté client), CI verte
+  (run `52859591544`). Vérifié en réel : boîte iCloud 0 → 53 mails trouvés, bordereau
+  « shipping label » reconnu.
 - **v3.9.1 (30/12/2026, release publiée)** : release « Latest »
   https://github.com/gokilla49/vinted-bordereaux/releases/tag/v3.9.1 — asset
   `BordereauxVentes-Setup-3.9.1.exe` (66 617 960 octets, SHA-256
