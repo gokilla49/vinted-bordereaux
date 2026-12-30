@@ -171,7 +171,23 @@ powershell -NoProfile -File packaging\build.ps1
   `VINTED_NO_UPDATE_CHECK=1` (tests).
 
 ## 6. État
-- **Correctifs du 30/12/2026 (avant la v3.9.1)** : trois commits sur `main`, poussés et CI verte :
+- **v3.9.1 (30/12/2026, release publiée)** : release « Latest »
+  https://github.com/gokilla49/vinted-bordereaux/releases/tag/v3.9.1 — asset
+  `BordereauxVentes-Setup-3.9.1.exe` (66 617 960 octets, SHA-256
+  `B7960CF733C7081F8F9F312FC844940ABCBE1019F1A7857FDECD014DED36CDAC`), tag `v3.9.1` sur le commit
+  `f7b0a13` (« Version 3.9.1 : correctifs iCloud, fournisseur/port et Reglages responsives »),
+  documentation `99c29b7` puis mise à jour de cette fiche. Contenu : les trois correctifs
+  ci-dessous (synchro iCloud `[None]`, fournisseur/port des préréglages, Réglages responsifs),
+  84 tests verts, CI verte (runs `52757100216`, `52757311353`, `52757796752`, `52758325789`,
+  `52758439661`). Build PyInstaller + Inno Setup 7 OK (étapes lancées directement avec le `.venv`
+  et `ISCC.exe` : `build.ps1` sous PowerShell 5 s'arrête sur les lignes INFO que PyInstaller
+  écrit sur stderr avec `$ErrorActionPreference=Stop`), absence de `data/` dans `dist` vérifiée.
+  Smoke de l'exe construit OK : `--version` → 3.9.1, lancement hors écran sur un `VINTED_DATA`
+  temporaire via Python (code 0, journal de démarrage écrit) ; `Start-Process -Wait` de PowerShell
+  reste bloqué dans cette session de build comme pour la v3.9. Asset retéléchargé depuis GitHub :
+  taille et SHA-256 identiques. La bannière de mise à jour 3.9 → 3.9.1 fonctionne (installeur
+  relancé en silencieux par `[Run] skipifnotsilent`), `data/` conservé.
+- **Détail des correctifs du 30/12/2026 (inclus dans la v3.9.1)** : commits sur `main`, poussés et CI verte :
   - `1493f77` **synchro IMAP** : `UID SEARCH` peut répondre `(OK, [None])` (iCloud, aucun mail
     correspondant) ; `sync._search_uids()` traite `None`/vide comme une liste vide, les entrées
     `fetch` sans corps sont ignorées sans erreur. Fini `'NoneType' object has no attribute 'split'` ;
