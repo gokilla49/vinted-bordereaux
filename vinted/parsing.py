@@ -68,7 +68,22 @@ def msg_dt(msg):
 def parse_label(msg):
     """Retourne (infos, pdf_bytes) ou None si ce n'est pas un bordereau Vinted."""
     subject = str(msg.get("Subject", ""))
-    if "bordereau" not in subject.lower() or "vinted" not in subject.lower():
+    subj = subject.lower()
+
+    # Un bordereau Vinted est signalé par le sujet (« bordereau », « shipping label »)
+    # ou, à défaut, par le nom du PDF joint (« Bordereau-Vinted-….pdf »…).
+    # Le PDF est requis : les mails « transaction finalisée » ou « transfert » n'en ont pas.
+    label_hints = ("bordereau", "shipping label")
+    pdf = pdf_name = None
+    for part in msg.iter_attachments():
+        if part.get_content_type() == "application/pdf" or (part.get_filename() or "").lower().endswith(".pdf"):
+            pdf = part.get_payload(decode=True)
+            pdf_name = part.get_filename()
+            break
+    if pdf is None:
+        return None
+    pdfn = (pdf_name or "").lower()
+    if not any(h in subj for h in label_hints) and not any(h in pdfn for h in label_hints):
         return None
 
     lines, _ = body_lines(msg)
@@ -88,15 +103,6 @@ def parse_label(msg):
     if not article:
         m = re.search(r"pour (.+)$", re.sub(r"\s+", " ", subject))
         article = m.group(1).strip() if m else "(article inconnu)"
-
-    pdf = pdf_name = None
-    for part in msg.iter_attachments():
-        if part.get_content_type() == "application/pdf" or (part.get_filename() or "").lower().endswith(".pdf"):
-            pdf = part.get_payload(decode=True)
-            pdf_name = part.get_filename()
-            break
-    if pdf is None:
-        return None
 
     txn = pick("transaction")
     if not txn and pdf_name:

@@ -1,10 +1,29 @@
 """Tests du noyau métier : montants, rapprochements, catégories, statuts, lignes, CSV."""
 from datetime import datetime, timedelta
+from email import policy
+from email.message import EmailMessage
 
 import pytest
 
 from tests.helpers import add_account, make_completed, make_label, make_sale, rfc
-from vinted import sales, services, storage
+from vinted import parsing, sales, services, storage
+
+
+_LABEL_BODY = ("Article :\nPyjama Hello Kitty Taille M/S\n"
+               "N° de transaction :\n25712832743\n"
+               "N° de suivi :\n23581160\n"
+               "À envoyer avant le :\n06/01/2027 19 h 09\n")
+
+
+def _vinted_mail(subject, pdf_name=None, body=None):
+    msg = EmailMessage(policy=policy.default)
+    msg["Subject"] = subject
+    msg["From"] = "L'équipe Vinted <no-reply@vinted.fr>"
+    msg["Date"] = "Wed, 30 Dec 2026 18:18:09 +0000"
+    msg.set_content(body if body is not None else _LABEL_BODY, subtype="plain")
+    if pdf_name:
+        msg.add_attachment(b"%PDF-1.4 fake", maintype="application", subtype="pdf", filename=pdf_name)
+    return msg
 
 
 def test_parse_amount():
@@ -17,6 +36,43 @@ def test_parse_amount():
     for bad in ("abc", "-3", "100001"):
         with pytest.raises(ValueError):
             services.parse_amount(bad)
+
+
+def test_parse_label_accepts_shipping_label_subject():
+    info, pdf = parsing.parse_label(
+        _vinted_mail("Pyjama Taille M/S shipping label – use by 06/01/2027",
+                     pdf_name="Bordereau-Vinted-25712832743.pdf"))
+    assert info is not None
+    assert info["article"] == "Pyjama Hello Kitty Taille M/S"
+    assert info["transaction"] == "25712832743"
+    assert info["deadline"] is not None
+    assert pdf == b"%PDF-1.4 fake"
+
+
+def test_parse_label_detects_via_pdf_name_without_subject_hint():
+    # sujet sans « bordereau »/« shipping label », mais PDF joint nommé « Bordereau-Vinted-… »
+    info, _ = parsing.parse_label(_vinted_mail("Ton article – à envoyer",
+                                               pdf_name="Bordereau-Vinted-999999.pdf"))
+    assert info is not None
+    assert info["transaction"] == "25712832743"
+
+
+def test_parse_label_accepts_bordereau_subject():
+    info, _ = parsing.parse_label(_vinted_mail("Bordereau d'envoi Vinted",
+                                               pdf_name="Bordereau-Vinted-111111.pdf"))
+    assert info is not None
+    assert info["article"] == "Pyjama Hello Kitty Taille M/S"
+
+
+def test_parse_label_rejects_non_label_pdf():
+    # un PDF joint ne suffit pas : « transaction finalisée » n'est pas un bordereau
+    assert parsing.parse_label(_vinted_mail("La transaction est finalisée",
+                                            pdf_name="facture.pdf")) is None
+
+
+def test_parse_label_rejects_missing_pdf():
+    # sujet « shipping label » sans PDF joint : ce n'est pas un bordereau importable
+    assert parsing.parse_label(_vinted_mail("shipping label – use by 06/01/2027")) is None
 
 
 def test_sale_label_links_amount_then_chronology():

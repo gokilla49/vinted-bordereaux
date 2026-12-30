@@ -318,6 +318,8 @@ def test_request_pending_labels_stops_on_block(monkeypatch):
 
 
 def test_sync_all_requests_vinted_label_on_new_sale(monkeypatch):
+    from datetime import datetime, timedelta
+
     from vinted import accounts
     from vinted.ui import sync as sync_mod
 
@@ -327,10 +329,12 @@ def test_sync_all_requests_vinted_label_on_new_sale(monkeypatch):
                                  "days": 90, "active": True})
     storage.db_save(db)
 
+    # date récente (relative) : le filtre de fenêtre côté client rejette les mails trop vieux
+    recent = (datetime.now() - timedelta(days=1)).strftime("%a, %d %b %Y %H:%M:%S +0000")
     raw = (b"From: no-reply@vinted.fr\r\nTo: a@b.fr\r\n"
            b"Subject: Ton article s'est vendu !\r\n"
-           b"Date: Mon, 28 Dec 2026 12:00:00 +0100\r\n"
-           b"Message-ID: <sale@example.fr>\r\n"
+           + f"Date: {recent}\r\n".encode()
+           + b"Message-ID: <sale@example.fr>\r\n"
            b"Content-Type: text/plain; charset=utf-8\r\n\r\n"
            + "PULL ROUGE a acheté ton article\r\nPULL ROUGE\r\n10,00 €\r\n".encode("utf-8"))
 

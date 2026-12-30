@@ -6,8 +6,9 @@ Appelé depuis un fil de travail (QThread) pour ne pas figer la fenêtre.
 """
 import email
 import imaplib
-from datetime import datetime
+from datetime import datetime, timedelta
 from email import policy
+from email.utils import parsedate_to_datetime
 
 from vinted import accounts, tracking, vinted_api
 from vinted.mailbox import auth_problem, imap_connect, imap_hint, mailbox_arg
@@ -27,6 +28,32 @@ def _search_uids(data):
     if isinstance(raw, str):
         return raw.encode("ascii", "ignore").split()
     return []
+
+
+# Sujets qui signalent un mail Vinted à importer (bordereau, vente, finalisation).
+# « shipping label » : Vinted envoie désormais le bordereau avec ce sujet (anglais).
+SEARCH_SUBJECTS = ("Bordereau", "shipping label", "vendu", "transaction")
+
+
+def search_criteria():
+    """Critère IMAP « mails Vinted à importer », volontairement sans SINCE.
+
+    iCloud renvoie zéro résultat dès qu'un SUBJECT est combiné à un SINCE ; la fenêtre
+    temporelle est donc appliquée côté client (date du mail) et non côté serveur.
+    """
+    keys = [f'SUBJECT "{s}"' for s in SEARCH_SUBJECTS]
+    expr = keys[0]
+    for k in keys[1:]:
+        expr = f"(OR {expr} {k})"
+    return f'(FROM "vinted" {expr})'
+
+
+def _mail_datetime(msg):
+    """Date du mail en datetime local naïf (ou None si elle est illisible)."""
+    try:
+        return parsedate_to_datetime(str(msg.get("Date"))).astimezone().replace(tzinfo=None)
+    except Exception:
+        return None
 
 
 def sync_all(days=None, with_tracking=True):
@@ -49,6 +76,7 @@ def sync_all(days=None, with_tracking=True):
             resultats[aid] = {"error": "Adresse ou mot de passe manquant."}
             continue
         span = days or cfg["days"]
+        since_dt = datetime.now() - timedelta(days=int(span))
         seen = set(acc.get("seen_uids") or [])
         n_lab = n_sale = n_done = 0
         try:
@@ -58,10 +86,7 @@ def sync_all(days=None, with_tracking=True):
                 if typ != "OK":
                     resultats[aid] = {"error": f"Dossier « {cfg['folder']} » introuvable."}
                     continue
-                since = datetime.fromordinal(datetime.now().toordinal() - int(span)).strftime("%d-%b-%Y")
-                crit = (f'(FROM "vinted" SINCE {since} (OR SUBJECT "Bordereau" '
-                        f'(OR SUBJECT "vendu" SUBJECT "transaction")))')
-                typ, data = M.uid("search", None, crit)
+                typ, data = M.uid("search", None, search_criteria())
                 for uid in _search_uids(data):
                     u = uid.decode()
                     if u in seen:
@@ -78,6 +103,10 @@ def sync_all(days=None, with_tracking=True):
                     if raw_msg is None:
                         continue
                     msg = email.message_from_bytes(raw_msg, policy=policy.default)
+                    dt = _mail_datetime(msg)
+                    if dt is not None and dt < since_dt:
+                        seen.add(u)  # hors fenêtre : marqué vu pour ne pas le retenter
+                        continue
                     nl, ns, nc, _ = ingest(msg, db, aid)
                     n_lab, n_sale, n_done = n_lab + nl, n_sale + ns, n_done + nc
                     seen.add(u)
