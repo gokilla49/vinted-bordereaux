@@ -75,6 +75,22 @@ def test_parse_label_rejects_missing_pdf():
     assert parsing.parse_label(_vinted_mail("shipping label – use by 06/01/2027")) is None
 
 
+def test_make_data_dir_keeps_writable_candidate(tmp_path):
+    candidate = tmp_path / "data"
+    assert storage._make_data_dir(candidate) == candidate
+    assert (candidate / "pdfs").is_dir()
+
+
+def test_make_data_dir_falls_back_when_unwritable(monkeypatch, tmp_path):
+    # un fichier à la place du dossier parent : impossible de créer le dossier de données
+    blocker = tmp_path / "bloqueur"
+    blocker.write_text("x")
+    fallback = tmp_path / "secours"
+    monkeypatch.setattr(storage, "_fallback_data_dir", lambda: fallback)
+    assert storage._make_data_dir(blocker / "data") == fallback
+    assert (fallback / "pdfs").is_dir()
+
+
 def test_sale_label_links_amount_then_chronology():
     base = datetime(2026, 12, 1, 10, 0)
     db = {"sales": {}, "labels": {}, "completed": {}}

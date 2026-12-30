@@ -18,6 +18,7 @@ import os
 import shutil
 import sqlite3
 import sys
+import tempfile
 from contextlib import closing
 from datetime import datetime
 from pathlib import Path
@@ -32,16 +33,41 @@ _FROZEN = bool(getattr(sys, "frozen", False))
 ASSETS = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
 STATIC = ASSETS / "static"
 BASE = Path(sys.executable).parent if _FROZEN else Path(__file__).resolve().parent.parent
+
+
+def _fallback_data_dir():
+    """Dossier de données de secours : un emplacement local, toujours accessible en écriture."""
+    root = os.environ.get("LOCALAPPDATA") or tempfile.gettempdir()
+    return Path(root) / "Bordereaux & Ventes" / "data"
+
+
+def _make_data_dir(candidate):
+    """Crée `candidate` (et `candidate/pdfs`) ; bascule sur un dossier local si l'écriture échoue.
+
+    Le dossier de données peut être indisponible au démarrage (partage réseau pas encore monté,
+    emplacement en lecture seule, dossier temporaire restreint…) : plutôt que de faire tomber
+    l'application avec une trace, on repart sur un dossier local toujours accessible.
+    """
+    try:
+        (candidate / "pdfs").mkdir(parents=True, exist_ok=True)
+        return candidate
+    except OSError:
+        fb = _fallback_data_dir()
+        (fb / "pdfs").mkdir(parents=True, exist_ok=True)
+        return fb
+
+
 # VINTED_DATA permet de partager une même base entre plusieurs installations, par exemple
 # pour une version installée qui doit utiliser les données du partage réseau :
 #   setx VINTED_DATA "\\TRUENAS\projet-documents\vinted-bordereaux\data"
-DATA = Path(os.environ["VINTED_DATA"]).expanduser() if os.environ.get("VINTED_DATA") else BASE / "data"
+DATA = _make_data_dir(
+    Path(os.environ["VINTED_DATA"]).expanduser() if os.environ.get("VINTED_DATA") else BASE / "data"
+)
 PDFS = DATA / "pdfs"
 DB_FILE = DATA / "vinted.db"
 LEGACY_JSON = DATA / "labels.json"   # ancienne base, uniquement lue pour la migration
 SETTINGS_FILE = DATA / "settings.json"
 LOG_FILE = DATA / "app.log"
-PDFS.mkdir(parents=True, exist_ok=True)
 
 COLLECTIONS = ("labels", "sales", "completed", "accounts")
 
