@@ -1,9 +1,9 @@
 """Réglages natifs : boîtes mail (plusieurs), test de connexion, suivi auto, maintenance.
 
-Présentation en cartes ; sous 800 px de large, la liste des boîtes passe au-dessus du
+Présentation en cartes ; sous 860 px de large, la liste des boîtes passe au-dessus du
 formulaire (une seule colonne). Lit et écrit directement la base et les secrets.
 """
-from PySide6.QtCore import QSettings, QSize, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtCore import QEvent, QSettings, QSize, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QApplication, QBoxLayout, QCheckBox, QComboBox, QDialog, QFormLayout,
                                QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
@@ -82,6 +82,120 @@ def _state_text(a):
     return "jamais synchronisée"
 
 
+class _ClickableLabel(QLabel):
+    """Libellé cliquable (pour cocher/décocher une case depuis son texte replié)."""
+    clicked = Signal()
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.clicked.emit()
+        super().mouseReleaseEvent(event)
+
+
+class _CheckRow(QWidget):
+    """Case à cocher dont le libellé passe à la ligne (aucun texte coupé en étroit).
+
+    Expose isChecked()/setChecked() et le signal toggled comme un QCheckBox ; la case
+    elle-même reste un vrai QCheckBox (clavier, thème, accessibilité).
+    """
+    toggled = Signal(bool)
+
+    def __init__(self, text, parent=None):
+        super().__init__(parent)
+        self._box = QCheckBox()
+        self._box.setAccessibleName(text)
+        self._label = _ClickableLabel(text)
+        self._label.setWordWrap(True)
+        self._label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self._label.clicked.connect(self._toggle)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(8)
+        lay.addWidget(self._box, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        lay.addWidget(self._label, 1)
+        self._box.toggled.connect(self.toggled.emit)
+
+    def _toggle(self):
+        if self.isEnabled():
+            self._box.toggle()
+
+    def isChecked(self):
+        return self._box.isChecked()
+
+    def setChecked(self, value):
+        self._box.setChecked(bool(value))
+
+    def checkState(self):
+        return self._box.checkState()
+
+
+class _AccountRow(QWidget):
+    """Carte d'une boîte mail : pastille + nom + adresse/état repliés (jamais tronqués)."""
+
+    def __init__(self, dot, title, subtitle, parent=None):
+        super().__init__(parent)
+        self.setStyleSheet("background: transparent;")
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(8)
+        self.dot = QLabel()
+        self.dot.setPixmap(dot)
+        self.dot.setFixedSize(14, 14)
+        self.dot.setStyleSheet("background: transparent;")
+        lay.addWidget(self.dot, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        texts = QVBoxLayout()
+        texts.setContentsMargins(0, 0, 0, 0)
+        texts.setSpacing(2)
+        self.title = QLabel(title)
+        self.title.setWordWrap(True)
+        self.title.setStyleSheet("font-weight: 600; background: transparent;")
+        self.title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.subtitle = QLabel(subtitle)
+        self.subtitle.setWordWrap(True)
+        self.subtitle.setObjectName("muted")
+        self.subtitle.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        texts.addWidget(self.title)
+        texts.addWidget(self.subtitle)
+        lay.addLayout(texts, 1)
+
+
+class _AccountList(QListWidget):
+    """Liste des boîtes en cartes de hauteur adaptée à la largeur disponible."""
+    # Padding vertical/horizontal du style QListWidget#accountList::item (theme.py)
+    # + marge intérieure autour du widget d'item.
+    ROW_INSET_H = 32
+    ROW_INSET_V = 22
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._rows = []
+        self.viewport().installEventFilter(self)
+
+    def eventFilter(self, obj, event):
+        if obj is self.viewport() and event.type() == QEvent.Type.Resize:
+            self.refit()
+        return super().eventFilter(obj, event)
+
+    def add_row(self, item, row):
+        self.addItem(item)
+        self.setItemWidget(item, row)
+        self._rows.append((item, row))
+
+    def clear_rows(self):
+        self.clear()
+        self._rows = []
+
+    def refit(self):
+        """Recalcule la hauteur de chaque carte pour que tout le texte soit visible."""
+        width = max(80, self.viewport().width() - self.ROW_INSET_H)
+        for item, row in self._rows:
+            lay = row.layout()
+            needed = lay.heightForWidth(width) if lay is not None else -1
+            if needed <= 0:
+                needed = row.sizeHint().height()
+            item.setSizeHint(QSize(0, needed + self.ROW_INSET_V))
+
+
 class _TestWorker(QThread):
     done = Signal(bool, str, list)
 
@@ -121,7 +235,7 @@ class SettingsDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Réglages")
-        self.setMinimumSize(600, 520)
+        self.setMinimumSize(400, 360)
         self.setSizeGripEnabled(True)
         self._fit_to_screen(parent)
         self.colors = theme.palette()
@@ -151,23 +265,27 @@ class SettingsDialog(QDialog):
         self.intro.setWordWrap(True)
         self.intro.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         left.addWidget(self.intro)
-        self.liste = QListWidget()
+        self.liste = _AccountList()
         self.liste.setObjectName("accountList")
         self.liste.setSpacing(5)
+        self.liste.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.liste.setResizeMode(QListWidget.ResizeMode.Adjust)
         self.liste.currentRowChanged.connect(self._on_select)
         left.addWidget(self.liste, 1)
-        left_btns = QHBoxLayout()
-        left_btns.setSpacing(8)
+        left_btns_host = QWidget()
+        left_btns_host.setObjectName("formRow")
+        left_btns_host.setStyleSheet("QWidget#formRow { background: transparent; }")
+        left_btns = FlowLayout(left_btns_host, margin=0, h_spacing=8, v_spacing=8)
         add_btn = QPushButton("+ Ajouter une boîte")
         add_btn.setIcon(theme.icon("plus", c["text"], 15))
         add_btn.clicked.connect(self.new_account)
-        left_btns.addWidget(add_btn, 1)
+        left_btns.addWidget(add_btn)
         self.forget_btn = QPushButton("Tout oublier")
         self.forget_btn.setIcon(theme.icon("trash", c["text"], 15))
         self.forget_btn.setToolTip("Supprimer toutes les boîtes mail enregistrées (adresses et mots de passe)")
         self.forget_btn.clicked.connect(self.forget_all)
-        left_btns.addWidget(self.forget_btn, 1)
-        left.addLayout(left_btns)
+        left_btns.addWidget(self.forget_btn)
+        left.addWidget(left_btns_host)
         self.root.addWidget(self.left_widget, 1)
 
         # ----- colonne droite : formulaire en cartes (défilant) -----
@@ -188,6 +306,8 @@ class SettingsDialog(QDialog):
         card, cl = self._card()
         self.form_title = QLabel("Nouvelle boîte")
         self.form_title.setStyleSheet("font-weight: 700; font-size: 15px; background: transparent;")
+        self.form_title.setWordWrap(True)
+        self.form_title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         cl.addWidget(self.form_title)
 
         form = QFormLayout()
@@ -218,7 +338,7 @@ class SettingsDialog(QDialog):
         self.days.setRange(1, 3650)
         self.days.setValue(90)
         self.days.setSuffix(" jours")
-        self.active = QCheckBox("Boîte active (lue à la synchronisation)")
+        self.active = _CheckRow("Boîte active (lue à la synchronisation)")
         self.active.setChecked(True)
 
         form.addRow("Nom de la boîte", self.label)
@@ -229,8 +349,8 @@ class SettingsDialog(QDialog):
         form.addRow("Mot de passe", self.password)
         form.addRow("Dossier", self.folder)
         form.addRow("Historique", self.days)
-        form.addRow("", self.active)
         cl.addLayout(form)
+        cl.addWidget(self.active)
 
         self.help = QLabel(PASSWORD_HELP)
         self.help.setObjectName("muted")
@@ -268,13 +388,13 @@ class SettingsDialog(QDialog):
         # --- carte 2 : suivi automatique des colis ---
         card, cl = self._card()
         cl.addWidget(self._section_title("Suivi automatique des colis", "truck", 14))
+        self.track_auto = _CheckRow("Vérifier les suivis automatiquement")
+        cl.addWidget(self.track_auto)
         track_host = QWidget()
         track_host.setObjectName("formRow")
         track_host.setStyleSheet("QWidget#formRow { background: transparent; }")
         track_row = FlowLayout(track_host, margin=0, h_spacing=8, v_spacing=8)
-        self.track_auto = QCheckBox("Vérifier les suivis automatiquement")
-        track_row.addWidget(self.track_auto)
-        track_row.addWidget(QLabel("toutes les"))
+        track_row.addWidget(QLabel("Toutes les"))
         self.track_interval = QSpinBox()
         self.track_interval.setRange(10, 1440)
         self.track_interval.setValue(60)
@@ -294,13 +414,13 @@ class SettingsDialog(QDialog):
         # --- carte 3 : synchronisation automatique des boîtes mail ---
         card, cl = self._card()
         cl.addWidget(self._section_title("Synchronisation automatique des boîtes mail", "refresh", 14))
+        self.sync_auto = _CheckRow("Activer la synchronisation automatique")
+        cl.addWidget(self.sync_auto)
         sync_host = QWidget()
         sync_host.setObjectName("formRow")
         sync_host.setStyleSheet("QWidget#formRow { background: transparent; }")
         sync_row = FlowLayout(sync_host, margin=0, h_spacing=8, v_spacing=8)
-        self.sync_auto = QCheckBox("Activer la synchronisation automatique")
-        sync_row.addWidget(self.sync_auto)
-        sync_row.addWidget(QLabel("toutes les"))
+        sync_row.addWidget(QLabel("Toutes les"))
         self.sync_interval = QSpinBox()
         self.sync_interval.setRange(autosync.MIN_INTERVAL, autosync.MAX_INTERVAL)
         self.sync_interval.setValue(autosync.DEFAULT_INTERVAL)
@@ -331,7 +451,7 @@ class SettingsDialog(QDialog):
             self.printer_box.addItem(name, name)
         print_form.addRow("Imprimante", self.printer_box)
         cl.addLayout(print_form)
-        self.watermark_check = QCheckBox(
+        self.watermark_check = _CheckRow(
             "Nom de l'article en filigrane discret sur chaque bordereau")
         self.watermark_check.setChecked(True)
         cl.addWidget(self.watermark_check)
@@ -424,9 +544,18 @@ class SettingsDialog(QDialog):
         close_btn.setIcon(theme.icon("close", c["text"], 15))
         close_btn.clicked.connect(self.accept)
         foot.addWidget(close_btn)
-        form_lay.addLayout(foot)
+        self.close_btn = close_btn
 
-        self.root.addWidget(right_scroll, 2)
+        # « Fermer » reste toujours visible sous la zone défilante (jamais à chercher en bas
+        # d'une longue liste de cartes, même en fenêtre basse).
+        right_box = QWidget()
+        right_box_lay = QVBoxLayout(right_box)
+        right_box_lay.setContentsMargins(0, 0, 0, 0)
+        right_box_lay.setSpacing(10)
+        right_box_lay.addWidget(right_scroll, 1)
+        right_box_lay.addLayout(foot)
+        self.right_box = right_box
+        self.root.addWidget(right_box, 2)
 
         self.reload()
         self._load_tracking()
@@ -455,6 +584,8 @@ class SettingsDialog(QDialog):
             lay.addWidget(ic)
         lab = QLabel(text)
         lab.setStyleSheet(f"font-size: {size}px; font-weight: 700; background: transparent;")
+        lab.setWordWrap(True)
+        lab.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         lay.addWidget(lab, 1)
         return box
 
@@ -488,22 +619,30 @@ class SettingsDialog(QDialog):
     def _apply_responsive(self, width=None):
         width = self.width() if width is None else width
         narrow = width < NARROW_WIDTH
-        if self._narrow == narrow:
-            return
-        self._narrow = narrow
-        self.root.setDirection(QBoxLayout.Direction.TopToBottom if narrow
-                               else QBoxLayout.Direction.LeftToRight)
-        self.root.setStretch(0, 0)
-        self.root.setStretch(1, 1)
-        self.left_widget.setMinimumWidth(0 if narrow else 360)
-        self.left_widget.setMaximumWidth(16777215 if narrow else 360)
-        self.left_lay.setStretchFactor(self.liste, 0 if narrow else 1)
-        self.liste.setMaximumHeight(170 if narrow else 16777215)
-        self.liste.setMinimumHeight(104 if narrow else 0)
-        self.intro.setVisible(not narrow)
-        self.form.setRowWrapPolicy(
-            QFormLayout.RowWrapPolicy.WrapLongRows if narrow
-            else QFormLayout.RowWrapPolicy.DontWrapRows)
+        if self._narrow != narrow:
+            self._narrow = narrow
+            self.root.setDirection(QBoxLayout.Direction.TopToBottom if narrow
+                                   else QBoxLayout.Direction.LeftToRight)
+            self.root.setStretch(0, 0)
+            self.root.setStretch(1, 1)
+            self.left_widget.setMinimumWidth(0 if narrow else 360)
+            self.left_widget.setMaximumWidth(16777215 if narrow else 360)
+            self.left_lay.setStretchFactor(self.liste, 0 if narrow else 1)
+            self.intro.setVisible(not narrow)
+            self.form.setRowWrapPolicy(
+                QFormLayout.RowWrapPolicy.WrapLongRows if narrow
+                else QFormLayout.RowWrapPolicy.DontWrapRows)
+            self.root.setContentsMargins(*((12, 10, 12, 10) if narrow else (18, 16, 18, 16)))
+            self.root.setSpacing(10 if narrow else 16)
+        # En une colonne, la liste des boîtes prend une part raisonnable de la hauteur :
+        # le formulaire garde l'essentiel de la place, même dans une fenêtre basse.
+        if narrow:
+            max_h = max(96, min(170, int(self.height() * 0.24)))
+            self.liste.setMaximumHeight(max_h)
+            self.liste.setMinimumHeight(min(72, max_h))
+        else:
+            self.liste.setMaximumHeight(16777215)
+            self.liste.setMinimumHeight(0)
 
     # ---------- liste ----------
     def _dot(self, acc):
@@ -538,17 +677,23 @@ class SettingsDialog(QDialog):
         db_save(db)
         self.accounts = [accounts.public_account(a) for a in accounts.list_accounts(db)]
         self.liste.blockSignals(True)
-        self.liste.clear()
+        self.liste.clear_rows()
         for acc in self.accounts:
             etat = _state_text(acc)
             off = "" if acc.get("active", True) else " (désactivée)"
-            label = f"{acc.get('label') or acc.get('user')}{off}\n{acc.get('user', '')} · {etat}"
-            item = QListWidgetItem(label)
-            item.setIcon(self._plain_dot(
-                self.colors["cancel"] if not acc.get("active", True)
-                else self.colors["bad"] if acc.get("last_error")
-                else self.colors["ok"] if acc.get("last_sync") else self.colors["highlight"]))
-            self.liste.addItem(item)
+            name = f"{acc.get('label') or acc.get('user')}{off}"
+            subtitle = f"{acc.get('user', '')} · {etat}"
+            # Le texte n'est pas dessiné par le délégué (la carte le fait, replié) : on le
+            # garde pour l'accessibilité et les infobulles.
+            item = QListWidgetItem("")
+            item.setData(Qt.ItemDataRole.AccessibleTextRole, f"{name}\n{subtitle}")
+            item.setToolTip(f"{name}\n{subtitle}")
+            color = (self.colors["cancel"] if not acc.get("active", True)
+                     else self.colors["bad"] if acc.get("last_error")
+                     else self.colors["ok"] if acc.get("last_sync")
+                     else self.colors["highlight"])
+            self.liste.add_row(item, _AccountRow(self._plain_dot(color), name, subtitle))
+        self.liste.refit()
         self.liste.blockSignals(False)
         self.forget_btn.setEnabled(bool(self.accounts))
         if self.accounts and self.liste.currentRow() < 0:

@@ -472,12 +472,16 @@ def test_settings_dialog_responsive_cards(ui_app):
     import vinted.ui.settings_dialog as sd
 
     db = storage.db_load()
-    accounts.upsert_account(db, {"label": "Vinted A", "host": "mail.infomaniak.com", "port": 993,
+    accounts.upsert_account(db, {"label": "Vinted A — boîte principale très longue",
+                                 "host": "mail.infomaniak.com", "port": 993,
                                  "user": "a@b.fr", "password": "secret", "folder": "INBOX",
                                  "days": 90, "active": True})
     accounts.upsert_account(db, {"label": "Vinted B", "host": "imap.gmail.com", "port": 993,
                                  "user": "b@gmail.com", "password": "secret2", "folder": "INBOX",
                                  "days": 30, "active": False})
+    # longue erreur (cas iCloud réel) : elle doit rester lisible en entier dans la carte
+    db["accounts"][accounts.account_id("mail.infomaniak.com", "a@b.fr")]["last_error"] = (
+        "'NoneType' object has no attribute 'split'")
     storage.db_save(db)
 
     def assert_no_horizontal_clip():
@@ -495,6 +499,29 @@ def test_settings_dialog_responsive_cards(ui_app):
             assert widget.width() > 0
             assert right <= vp.width() + 1, (widget, right, vp.width())
 
+    def assert_texts_complete():
+        """Texte replié : la hauteur allouée couvre tout le libellé (aucune troncature)."""
+        ui_app.processEvents()
+        for check in (dlg.active, dlg.track_auto, dlg.sync_auto, dlg.watermark_check):
+            label = check._label
+            if label.isHidden():
+                continue
+            assert label.width() > 0 and label.text()
+            assert label.height() >= label.heightForWidth(label.width()) - 1, (
+                label.text(), label.height(), label.heightForWidth(label.width()))
+        for _item, row in dlg.liste._rows:
+            for label in (row.title, row.subtitle):
+                assert label.width() > 0 and label.text()
+                assert label.height() >= label.heightForWidth(label.width()) - 1, (
+                    label.text(), label.height(), label.heightForWidth(label.width()))
+
+    def assert_close_always_visible():
+        ui_app.processEvents()
+        assert dlg.close_btn.isVisible()
+        assert not dlg.right_scroll.isAncestorOf(dlg.close_btn)
+        bottom = dlg.close_btn.mapTo(dlg, QPoint(0, dlg.close_btn.height())).y()
+        assert bottom <= dlg.height() + 1
+
     dlg = sd.SettingsDialog()
     avail = ui_app.primaryScreen().availableGeometry()
     assert dlg.width() <= avail.width() and dlg.height() <= avail.height()
@@ -504,9 +531,14 @@ def test_settings_dialog_responsive_cards(ui_app):
     assert dlg._narrow is initial_narrow
     assert dlg.root.direction() == (QBoxLayout.Direction.TopToBottom if initial_narrow
                                     else QBoxLayout.Direction.LeftToRight)
-    assert dlg.liste.count() == 2 and "Vinted A" in dlg.liste.item(0).text()
+    assert dlg.liste.count() == 2
+    row0 = dlg.liste.itemWidget(dlg.liste.item(0))
+    assert "Vinted A" in row0.title.text() and "boîte principale très longue" in row0.title.text()
+    assert "NoneType" in row0.subtitle.text()
     assert dlg.intro.isHidden() is initial_narrow
     assert_no_horizontal_clip()
+    assert_texts_complete()
+    assert_close_always_visible()
 
     # grand format : deux colonnes, aucun débordement horizontal du formulaire
     dlg.resize(980, 830)
@@ -516,27 +548,45 @@ def test_settings_dialog_responsive_cards(ui_app):
     assert not dlg.intro.isHidden()
     assert dlg.form.rowWrapPolicy() == QFormLayout.RowWrapPolicy.DontWrapRows
     assert_no_horizontal_clip()
+    assert_texts_complete()
+    assert_close_always_visible()
 
     # fenêtre étroite : liste des boîtes au-dessus, formulaire en dessous
     dlg.resize(700, 760)
     ui_app.processEvents()
     assert dlg._narrow is True
     assert dlg.root.direction() == QBoxLayout.Direction.TopToBottom
-    assert dlg.liste.maximumHeight() == 170
+    assert dlg.liste.maximumHeight() == max(96, min(170, int(dlg.height() * 0.24)))
     assert dlg.intro.isHidden()
     assert dlg.form.rowWrapPolicy() == QFormLayout.RowWrapPolicy.WrapLongRows
     assert_no_horizontal_clip()
+    assert_texts_complete()
+    assert_close_always_visible()
 
     # largeur minimale : toujours utilisable, rien de coupé à droite
     dlg.resize(600, 620)
     ui_app.processEvents()
     assert dlg._narrow is True
     assert_no_horizontal_clip()
+    assert_texts_complete()
+    assert_close_always_visible()
+
+    # tout petit (écran réduit / 760 × 560 de la fenêtre principale) : une colonne, rien coupé
+    dlg.resize(400, 400)
+    ui_app.processEvents()
+    assert dlg._narrow is True
+    assert int(dlg.height()) == 400 and dlg.width() == 400
+    assert dlg.liste.maximumHeight() == max(96, min(170, int(dlg.height() * 0.24)))
+    assert_no_horizontal_clip()
+    assert_texts_complete()
+    assert_close_always_visible()
 
     dlg.resize(960, 820)
     ui_app.processEvents()
     assert dlg._narrow is False and dlg.root.direction() == QBoxLayout.Direction.LeftToRight
     assert_no_horizontal_clip()
+    assert_texts_complete()
+    assert_close_always_visible()
     dlg.close()
 
 
