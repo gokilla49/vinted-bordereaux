@@ -184,7 +184,11 @@ powershell -NoProfile -File packaging\build.ps1
   essais) ont donné `label_failed` : le site omet ces champs quand ils ne s'appliquent pas.
   `vinted_api.request_shipping_label` utilise désormais ce POST (lecture des options par
   `label_options`, refus clairs `no_label`/`needs_choice`, puis lecture de `label_url`),
-  `_api_json_post` accepte le corps vide ; tests mis à jour/ajoutés (98 tests verts).
+  `_api_json_post` accepte le corps vide ; tests mis à jour/ajoutés (**98 tests verts**, CI
+  verte run `53163678431`, commit `25605b7`). Vérification de bout en bout : la synchro auto
+  de l'appli installée (01/01 à 17:07) a importé `25756960905.pdf` dans `data/pdfs/`
+  (54 PDFs), le statut Vinted affichant « Bordereau envoyé au vendeur ». L'appli installée
+  reste en v4.0.2 (ancien appel GET) tant qu'une version n'est pas publiée/installée.
 - **v4.0.2 (31/12/2026, release publiée)** : release « Latest »
   https://github.com/gokilla49/vinted-bordereaux/releases/tag/v4.0.2 — asset
   `BordereauxVentes-Setup-4.0.2.exe` (66 621 081 octets, SHA-256
