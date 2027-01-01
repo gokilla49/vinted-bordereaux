@@ -1,15 +1,20 @@
-"""API Vinted : connexion avec un jeton personnel et lecture des informations du compte.
+"""API Vinted : jeton personnel, compte, transactions et bordereau d'envoi.
 
 Vinted n'expose pas d'API publique officielle ; son site web utilise une API JSON interne
-sous `/api/v2`. Ce module n'en consomme qu'**un seul** point d'entrée, en lecture seule,
-pour récupérer les informations du compte connecté :
+sous `/api/v2` et une API d'expédition sur `api.vinted.fr` (`escrow-order-fulfilment`).
+Ce module s'en sert uniquement pour le compte connecté :
 
-- `GET /api/v2/users/current` → `{"user": {...}}`
+- `GET /api/v2/users/current` → profil (normalisé) ;
+- `GET /api/v2/transactions/<id>` et `GET /api/v2/shipments/<id>/label_options` → vente,
+  expédition et options de bordereau (lecture) ;
+- `POST https://api.vinted.fr/escrow-order-fulfilment/app/v1/escrow_orders/<transaction>/shipment/order`
+  → action « Obtenir le bordereau d'envoi » (bordereau généré puis envoyé par e-mail) ;
+  `GET /api/v2/shipments/<id>/label_url` lit ensuite l'URL du bordereau, quand elle est prête ;
+- messagerie `api.<domaine>/messaging/main` (lecture) pour repérer les commandes à expédier.
 
-Aucune recherche d'articles, aucun catalogue, aucune messagerie, aucune écriture : le but
-est uniquement de relier l'application à son propre compte Vinted (aucun scrap ni bot de
-recherche). Le jeton est la valeur du cookie `access_token_web` (un JWT), récupérable dans
-le navigateur (outils de développement → Application → Cookies).
+Aucune recherche d'articles, aucun catalogue, aucun scrap ni bot. Le jeton est la valeur du
+cookie `access_token_web` (un JWT), récupérable dans le navigateur (outils de développement
+→ Application → Cookies).
 
 Le jeton est conservé chiffré (DPAPI Windows) dans `data/vinted_api/secret`, comme les mots
 de passe des boîtes mail : jamais dans la base SQLite, jamais affiché.
@@ -34,6 +39,11 @@ except Exception:  # noqa: BLE001 — dépendance absente : message clair au mom
 # Domaine Vinted par défaut (France) ; surchargeable via VINTED_API_BASE pour les tests ou
 # un autre pays (ex. https://www.vinted.de/api/v2).
 API_BASE = (os.environ.get("VINTED_API_BASE") or "https://www.vinted.fr/api/v2").rstrip("/")
+
+# API d'expédition « escrow-order-fulfilment » (actions vendeur : commander le bordereau,
+# marquer envoyé…). Elle vit sur api.vinted.fr, hors du préfixe /api/v2 du site web ;
+# surchargeable via VINTED_ESCROW_API_BASE pour les tests.
+ESCROW_API_BASE = (os.environ.get("VINTED_ESCROW_API_BASE") or "https://api.vinted.fr").rstrip("/")
 
 # ----- protections anti-blocage (le compte Vinted ne doit jamais être pris pour un robot) -----
 # Écart minimal entre deux requêtes (secondes). Surchargeable via VINTED_API_MIN_INTERVAL
@@ -317,11 +327,21 @@ def _http_get(url, headers, timeout):
     return curl_requests.get(url, impersonate="chrome", timeout=timeout, headers=headers)
 
 
-def _api_json_get(url, token=None, timeout=15):
-    """GET JSON authentifié (Bearer, empreinte Chrome) avec toutes les protections.
+def _http_post(url, headers, timeout, payload):
+    """POST JSON avec une empreinte Chrome (TLS + en-têtes) via curl_cffi."""
+    if curl_requests is None:
+        raise VintedApiError("Le module curl_cffi est absent : réinstalle l'application.",
+                             kind="network")
+    return curl_requests.post(url, impersonate="chrome", timeout=timeout, headers=headers,
+                              json=payload)
 
-    Retourne le JSON décodé ; lève `VintedApiError`. Une requête à la fois, espacée des
-    précédentes, bloquée pendant une pause anti-blocage. Aucun retry sur 429/403.
+
+def _api_json_request(method, url, token=None, timeout=15, payload=None):
+    """Requête JSON authentifiée (Bearer, empreinte Chrome) avec toutes les protections.
+
+    Retourne le JSON décodé ({} pour un POST accepté dont Vinted renvoie un corps vide) ;
+    lève `VintedApiError`. Une requête à la fois, espacée des précédentes, bloquée pendant
+    une pause anti-blocage. Aucun retry sur 429/403.
     """
     tok = (token if token is not None else token_get()).strip()
     if not tok:
@@ -336,7 +356,10 @@ def _api_json_get(url, token=None, timeout=15):
                 f"{format_duration(remaining)}.", kind="cooldown")
         _before_request()
         try:
-            resp = _http_get(url, headers, timeout)
+            if method == "POST":
+                resp = _http_post(url, headers, timeout, payload)
+            else:
+                resp = _http_get(url, headers, timeout)
         except VintedApiError:
             raise
         except Exception as exc:  # noqa: BLE001 — on traduit tout en message lisible
@@ -346,6 +369,11 @@ def _api_json_get(url, token=None, timeout=15):
         resp_headers = getattr(resp, "headers", None) or {}
         text = getattr(resp, "text", "") or ""
         if code == 200:
+            if not text.strip() and method == "POST":
+                # Plusieurs actions Vinted (dont la commande du bordereau) répondent
+                # « 200 OK » avec un corps vide : c'est un succès.
+                _mark_success()
+                return {}
             try:
                 data = json.loads(text)
             except ValueError:
@@ -356,6 +384,16 @@ def _api_json_get(url, token=None, timeout=15):
         if cooldown > 0:
             _start_cooldown(cooldown)
         raise VintedApiError(_redact(message, tok), kind=kind)
+
+
+def _api_json_get(url, token=None, timeout=15):
+    """GET JSON authentifié (Bearer, empreinte Chrome) avec toutes les protections."""
+    return _api_json_request("GET", url, token, timeout)
+
+
+def _api_json_post(url, payload, token=None, timeout=15):
+    """POST JSON authentifié (Bearer, empreinte Chrome) avec toutes les protections."""
+    return _api_json_request("POST", url, token, timeout, payload)
 
 
 def fetch_current_user(token=None, base=None, timeout=15, force=False, use_cache=True):
@@ -454,26 +492,132 @@ def fetch_transaction(transaction_id, token=None, timeout=15):
         "title": tr.get("title") or tr.get("item_title") or "",
         "shipment_id": str(sh.get("id") or ""),
         "shipment_status": sh.get("status"),
+        "shipment_status_title": sh.get("status_title") or "",
         "tracking": str(sh.get("tracking_code") or sh.get("tracking_number") or ""),
         "label_type": sh.get("label_type") or sh.get("label_format") or "",
     }
 
 
-def request_shipping_label(transaction_id, token=None, timeout=15):
+def fetch_label_options(shipment_id, token=None, timeout=15):
+    """Options du bordereau pour une expédition (types, dépôts, téléphone…).
+
+    `GET /api/v2/shipments/<id>/label_options` → dictionnaire `label_options` :
+    `drop_offs` (types `point`/`home`, options `parcel_shop`/`locker`… avec leurs
+    `label_types`), `sender`, `receiver`, `carrier`, `shipping_order_id`…
+    Lève `VintedApiError` en cas d'échec.
+    """
+    tok = (token if token is not None else token_get()).strip()
+    sid = str(shipment_id or "").strip()
+    if not sid.isdigit():
+        raise VintedApiError("Numéro d'expédition Vinted invalide.", kind="invalid")
+    data = _api_json_get(f"{API_BASE}/shipments/{sid}/label_options", tok, timeout)
+    options = data.get("label_options") if isinstance(data, dict) else None
+    if not isinstance(options, dict):
+        raise VintedApiError("Options de bordereau Vinted illisibles.", kind="unexpected")
+    return options
+
+
+def _label_order_payload(options, label_type=None):
+    """Corps du POST « commander le bordereau », calqué sur la modale du site Vinted.
+
+    Relevé dans le frontend Vinted : la requête est un **POST**
+    `escrow-order-fulfilment/app/v1/escrow_orders/<transaction>/shipment/order` avec
+    `{pick_up_date, drop_off_type, reusable_package_selected, label_type}`. Le site envoie
+    `drop_off_type: null` quand un seul mode de dépôt est proposé (cas Mondial Relay),
+    `"point"` quand plusieurs modes existent et que le point relais est choisi ; il omet
+    `pick_up_date` et `reusable_package_selected` quand ils ne s'appliquent pas.
+    `GET .../label_url` ne sert qu'à lire l'URL d'un bordereau déjà généré.
+
+    L'appli ne sait récupérer qu'un bordereau **imprimable** (PDF envoyé par e-mail). Si le
+    transporteur n'en propose pas, ou si un choix (date de collecte, mode d'envoi) est
+    nécessaire, on lève une erreur claire sans rien commander.
+    """
+    drop_offs = [d for d in (options.get("drop_offs") or []) if isinstance(d, dict)]
+    if not drop_offs:
+        raise VintedApiError("Aucune option d'envoi proposée par Vinted pour cette expédition.",
+                             kind="no_label")
+    if len(drop_offs) == 1:
+        chosen = drop_offs[0]
+        drop_off_type = None
+    else:
+        chosen = next((d for d in drop_offs if d.get("type") == "point"), None)
+        if chosen is None:
+            raise VintedApiError(
+                "Ce transporteur propose plusieurs modes d'envoi : choisis-en un sur Vinted.",
+                kind="needs_choice")
+        drop_off_type = "point"
+    option_list = [o for o in (chosen.get("options") or []) if isinstance(o, dict)]
+    label_types = sorted({str(t) for o in option_list for t in (o.get("label_types") or []) if t})
+    wanted = str(label_type or "printable").strip().lower()
+    if wanted not in label_types:
+        if label_type is not None:
+            raise VintedApiError(
+                f"Type de bordereau « {label_type} » indisponible pour ce transporteur.",
+                kind="no_label")
+        raise VintedApiError(
+            "Ce transporteur ne propose pas de bordereau imprimable (types proposés : "
+            + ", ".join(label_types) + "). Ouvre Vinted pour le générer.",
+            kind="no_label")
+    if any(o.get("requires_pickup_date") or o.get("requires_pickup_time") for o in option_list):
+        raise VintedApiError(
+            "Ce mode d'envoi demande de choisir une date de collecte : ouvre Vinted pour "
+            "obtenir le bordereau.", kind="needs_choice")
+    payload = {"drop_off_type": drop_off_type, "label_type": wanted}
+    if any(o.get("free_reusable_packaging_available") for o in option_list):
+        # Le site demande alors « mon emballage » ou « emballage réutilisable » : on prend
+        # l'emballage personnel par défaut, sans changer le comportement du transporteur.
+        payload["reusable_package_selected"] = False
+    return payload
+
+
+def request_shipping_label(transaction_id, token=None, timeout=15, label_type=None):
     """Équivalent du bouton « Obtenir le bordereau d'envoi » de Vinted.
 
-    Vinted génère alors le bordereau et l'envoie par e-mail : c'est le flux e-mail existant
-    qui récupère ensuite le PDF. Renvoie {transaction_id, shipment_id, label_url, tracking}.
+    Vinted **génère** le bordereau via un POST sur l'API escrow
+    (`.../shipment/order`), puis l'envoie par e-mail et le met à disposition dans
+    `GET .../label_url` (l'ancien code appelait ce seul GET, en lecture, ce qui ne
+    déclenchait rien). C'est le flux e-mail existant qui récupère ensuite le PDF.
+    Renvoie {transaction_id, shipment_id, label_url, tracking, status,
+    shipment_status_title}. `label_url` peut rester vide si Vinted n'a pas encore fini
+    de préparer le bordereau : l'e-mail arrive malgré tout.
     """
     tok = (token if token is not None else token_get()).strip()
     tr = fetch_transaction(transaction_id, tok, timeout)
+    tid = tr["id"]
     sid = tr.get("shipment_id") or ""
     if not sid.isdigit():
         raise VintedApiError("Aucune expédition associée à cette transaction.", kind="no_label")
-    data = _api_json_get(f"{API_BASE}/shipments/{sid}/label_url", tok, timeout)
-    label_url = data.get("label_url") if isinstance(data, dict) else None
-    return {"transaction_id": tr["id"], "shipment_id": sid, "label_url": label_url,
-            "tracking": tr.get("tracking") or "", "status": tr.get("status")}
+    options = fetch_label_options(sid, tok, timeout)
+    payload = _label_order_payload(options, label_type)
+    _api_json_post(
+        f"{ESCROW_API_BASE}/escrow-order-fulfilment/app/v1/escrow_orders/{tid}/shipment/order",
+        payload, tok, timeout)
+    # Lire l'URL du bordereau (le POST ne renvoie qu'un 200 vide) ; quelques essais, la
+    # génération pouvant prendre quelques secondes. Une lecture ratée ne remet pas en
+    # cause la commande acceptée.
+    label_url = ""
+    for attempt in range(3):
+        try:
+            data = _api_json_get(f"{API_BASE}/shipments/{sid}/label_url", tok, timeout)
+        except VintedApiError:
+            break
+        label_url = (data.get("label_url") if isinstance(data, dict) else None) or ""
+        if label_url:
+            break
+        if attempt < 2:
+            time.sleep(2)
+    status = tr.get("shipment_status")
+    status_title = tr.get("shipment_status_title") or ""
+    tracking = tr.get("tracking") or ""
+    try:
+        after = fetch_transaction(tid, tok, timeout)
+        status = after.get("shipment_status")
+        status_title = after.get("shipment_status_title") or ""
+        tracking = after.get("tracking") or tracking
+    except VintedApiError:
+        pass
+    return {"transaction_id": tid, "shipment_id": sid, "label_url": label_url or None,
+            "tracking": tracking, "status": status, "shipment_status_title": status_title}
 
 
 def find_orders_to_ship(token=None, timeout=15, limit=10):

@@ -246,19 +246,97 @@ def test_fetch_transaction_extracts_shipment(monkeypatch):
     assert get.call_args.args[0].endswith("/api/v2/transactions/42")
 
 
-def test_request_shipping_label_calls_label_url(monkeypatch):
-    tr_payload = {"transaction": {"id": 42, "status": 100, "user_side": "seller",
-                                   "shipment": {"id": 801}}}
-    label_payload = {"label_url": "https://www.vinted.fr/shipments/801/label.pdf", "code": 0}
-    get = mock.MagicMock(side_effect=[_FakeResp(200, payload=tr_payload),
-                                      _FakeResp(200, payload=label_payload)])
+def _label_options(drop_offs=None):
+    return {"label_options": {
+        "carrier": {"name": "Mondial Relay"},
+        "drop_offs": drop_offs or [{"type": "point", "options": [
+            {"type": "parcel_shop", "label_types": ["printable"],
+             "requires_pickup_date": False, "requires_pickup_time": False,
+             "free_reusable_packaging_available": False},
+            {"type": "locker", "label_types": ["printable"]}]}],
+        "sender": {"phone_number": "+33600000000", "phone_number_requirement": "mandatory"},
+    }}
+
+
+def _transaction(shipment, tracking="", title=""):
+    sh = dict({"id": 801}, **shipment)
+    if tracking:
+        sh["tracking_code"] = tracking
+    return {"transaction": {"id": 42, "status": 100, "user_side": "seller",
+                            "shipment": sh,
+                            **({"status_title": title} if title else {})}}
+
+
+def test_request_shipping_label_posts_order_then_reads_url(monkeypatch):
+    """Le bouton Vinted = POST .../shipment/order (corps vide 200), pas GET label_url."""
+    get = mock.MagicMock(side_effect=[
+        _FakeResp(200, payload=_transaction({"status": 1})),
+        _FakeResp(200, payload=_label_options()),
+        _FakeResp(200, payload={"label_url": "https://www.vinted.fr/shipments/801/label.pdf",
+                                "code": 0}),
+        _FakeResp(200, payload=_transaction({"status": 230, "status_title":
+                                             "Bordereau envoyé au vendeur"}, tracking="ABC")),
+    ])
+    post = mock.MagicMock(return_value=_FakeResp(200, text=""))
     monkeypatch.setattr(vinted_api.curl_requests, "get", get)
+    monkeypatch.setattr(vinted_api.curl_requests, "post", post)
     res = vinted_api.request_shipping_label("42", token="t")
     assert res["shipment_id"] == "801"
     assert res["label_url"].endswith("label.pdf")
+    assert res["status"] == 230 and res["tracking"] == "ABC"
+    assert "Bordereau envoyé" in res["shipment_status_title"]
+    args, kwargs = post.call_args
+    assert args[0] == ("https://api.vinted.fr/escrow-order-fulfilment/app/v1/"
+                       "escrow_orders/42/shipment/order")
+    assert kwargs["json"] == {"drop_off_type": None, "label_type": "printable"}
+    assert kwargs["impersonate"] == "chrome"
+    assert kwargs["headers"]["Authorization"] == "Bearer t"
     urls = [c.args[0] for c in get.call_args_list]
     assert urls[0].endswith("/api/v2/transactions/42")
-    assert urls[1].endswith("/api/v2/shipments/801/label_url")
+    assert urls[1].endswith("/api/v2/shipments/801/label_options")
+    assert urls[2].endswith("/api/v2/shipments/801/label_url")
+    assert urls[3].endswith("/api/v2/transactions/42")
+
+
+def test_label_order_payload_mirrors_vinted_choices():
+    single = _label_options()["label_options"]
+    # un seul mode de dépôt (Mondial Relay) : le site envoie drop_off_type null
+    assert vinted_api._label_order_payload(single) == {
+        "drop_off_type": None, "label_type": "printable"}
+    multi = {"drop_offs": [
+        {"type": "home", "options": [{"type": "home", "label_types": ["printable"]}]},
+        {"type": "point", "options": [{"type": "parcel_shop",
+                                       "label_types": ["printable"]}]}]}
+    assert vinted_api._label_order_payload(multi)["drop_off_type"] == "point"
+    reusable = {"drop_offs": [{"type": "point", "options": [
+        {"type": "parcel_shop", "label_types": ["printable"],
+         "free_reusable_packaging_available": True}]}]}
+    assert vinted_api._label_order_payload(reusable)["reusable_package_selected"] is False
+
+
+def test_label_order_payload_refuses_unsupported_cases():
+    digital = {"drop_offs": [{"type": "point", "options": [
+        {"type": "parcel_shop", "label_types": ["digital"]}]}]}
+    with pytest.raises(vinted_api.VintedApiError) as exc:
+        vinted_api._label_order_payload(digital)
+    assert exc.value.kind == "no_label"
+    pickup = {"drop_offs": [{"type": "home", "options": [
+        {"type": "home", "label_types": ["printable"], "requires_pickup_date": True}]}]}
+    with pytest.raises(vinted_api.VintedApiError) as exc:
+        vinted_api._label_order_payload(pickup)
+    assert exc.value.kind == "needs_choice"
+
+
+def test_request_shipping_label_post_error(monkeypatch):
+    get = mock.MagicMock(side_effect=[
+        _FakeResp(200, payload=_transaction({"status": 1})),
+        _FakeResp(200, payload=_label_options()),
+    ])
+    monkeypatch.setattr(vinted_api.curl_requests, "get", get)
+    monkeypatch.setattr(vinted_api.curl_requests, "post", _err(429))
+    with pytest.raises(vinted_api.VintedApiError) as exc:
+        vinted_api.request_shipping_label("42", token="t")
+    assert exc.value.kind == "blocked" and vinted_api.cooldown_remaining() > 0
 
 
 def test_request_shipping_label_without_shipment(monkeypatch):
@@ -287,16 +365,22 @@ def test_request_pending_labels_requests_once(monkeypatch):
     detail = {"data": {"order_id": "111"}}
     tr_payload = {"transaction": {"id": 111, "status": 100, "user_side": "seller",
                                    "shipment": {"id": 801}}}
+    tr_after = {"transaction": {"id": 111, "status": 100, "user_side": "seller",
+                                 "shipment": {"id": 801, "status": 230}}}
     label_payload = {"label_url": "https://www.vinted.fr/shipments/801/label.pdf", "code": 0}
     get = mock.MagicMock(side_effect=[_FakeResp(200, payload=inbox),
                                       _FakeResp(200, payload=detail),
                                       _FakeResp(200, payload=tr_payload),
-                                      _FakeResp(200, payload=label_payload)])
+                                      _FakeResp(200, payload=_label_options()),
+                                      _FakeResp(200, payload=label_payload),
+                                      _FakeResp(200, payload=tr_after)])
+    post = mock.MagicMock(return_value=_FakeResp(200, text=""))
     monkeypatch.setattr(vinted_api.curl_requests, "get", get)
+    monkeypatch.setattr(vinted_api.curl_requests, "post", post)
     secret_token = "JETON-SECRET-UNIQUE-XYZ"
     res = vinted_api.request_pending_labels(token=secret_token)
     assert res["requested"] == 1 and res["failed"] == 0
-    assert get.call_count == 4
+    assert get.call_count == 6 and post.call_count == 1
     state = json.loads((storage.DATA / "vinted_api" / "label_requests.json").read_text(encoding="utf-8"))
     assert "111" in state["requests"]
     assert secret_token not in json.dumps(state), "le jeton ne doit jamais être dans l'état"
@@ -307,7 +391,7 @@ def test_request_pending_labels_requests_once(monkeypatch):
     monkeypatch.setattr(vinted_api.curl_requests, "get", get2)
     res2 = vinted_api.request_pending_labels(token=secret_token)
     assert res2["requested"] == 0 and res2["skipped"] == 1
-    assert get2.call_count == 2
+    assert get2.call_count == 2 and post.call_count == 1
 
 
 def test_request_pending_labels_stops_on_block(monkeypatch):
